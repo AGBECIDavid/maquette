@@ -27,6 +27,30 @@ Item {
     property bool glide: false
     readonly property bool guiding: Navigation.state === "guiding" || Navigation.state === "arrived"
 
+    // Vue 3D ou 2D. Le choix se mémorise par usage : en guidage (3D par
+    // défaut, caméra derrière la navette) et hors guidage (2D par défaut).
+    // Le bouton change la vue de l'usage en cours, sans toucher à l'autre.
+    readonly property bool view3d: guiding ? Navigation.view3dGuiding : Navigation.view3dBrowsing
+    function setView3d(on) {
+        if (guiding)
+            Navigation.view3dGuiding = on
+        else
+            Navigation.view3dBrowsing = on
+    }
+    // Le zoom qui convient à chaque situation : de près en 3D, où la
+    // perspective montre déjà loin ; de plus haut à plat.
+    function restingZoom() {
+        if (guiding)
+            return view3d ? 5.0 : 1.1
+        return view3d ? 1.8 : 0.42
+    }
+    onView3dChanged: {
+        if (follow && Navigation.state !== "preview") {
+            glideFor(800)
+            map.zoom = restingZoom()
+        }
+    }
+
     // ---- panneaux ----------------------------------------------------------
     // "" · "search" (choisir la destination) · "origin" (choisir le départ) ·
     // "steps" (détail de l'itinéraire)
@@ -103,13 +127,13 @@ Item {
                 root.glideFor(800)
                 root.follow = true
                 root.headingUp = true
-                map.zoom = 1.1
+                map.zoom = root.restingZoom()
             } else if (Navigation.state === "idle") {
                 root.panel = ""
                 root.glideFor(800)
                 root.follow = true
                 root.headingUp = false
-                map.zoom = 0.42
+                map.zoom = root.restingZoom()
             }
         }
         function onRoutesChanged() {
@@ -130,6 +154,13 @@ Item {
         zoom: 0.42
         selectedPlace: root.selectedId
 
+        // La carte bascule entre les deux vues au lieu de sauter de l'une à
+        // l'autre : on garde ses repères pendant le mouvement.
+        // Sauf pendant le choix d'un itinéraire : comparer des trajets se fait
+        // vu de dessus, la carte se remet donc à plat le temps de l'aperçu.
+        tilt: root.view3d && Navigation.state !== "preview" ? 1 : 0
+        Behavior on tilt { NumberAnimation { duration: 800; easing.type: Easing.InOutCubic } }
+
         // La position arrive dix fois par seconde ; on interpole entre deux
         // mesures pour que la navette glisse au lieu de sautiller.
         vehicleX: Navigation.vehicleX
@@ -142,7 +173,8 @@ Item {
         // En guidage, la navette se tient bas dans l'écran, décalée vers la
         // droite du panneau de manœuvre : on voit la route devant.
         anchorX: root.follow && root.guiding ? 0.5 + (root.panelWidth / 2) / Math.max(1, width) * 0.6 : 0.5
-        anchorY: root.follow && root.guiding ? 0.70 : 0.5
+        anchorY: root.follow && root.guiding ? (root.view3d ? 0.76 : 0.70)
+               : root.follow && root.view3d ? 0.62 : 0.5
         Behavior on anchorX { enabled: root.animate; NumberAnimation { duration: 600; easing.type: Easing.InOutCubic } }
         Behavior on anchorY { enabled: root.animate; NumberAnimation { duration: 600; easing.type: Easing.InOutCubic } }
 
@@ -155,6 +187,7 @@ Item {
             var e = Navigation.extent
             centerX = Navigation.hasPosition ? Navigation.vehicleX : e.x + e.width / 2
             centerY = Navigation.hasPosition ? Navigation.vehicleY : e.y + e.height / 2
+            zoom = root.restingZoom()
         }
     }
 
@@ -474,6 +507,25 @@ Item {
                 }
             }
         }
+        // 2D / 3D : le bouton dit la vue vers laquelle il mène. Absent pendant
+        // l'aperçu des itinéraires, toujours à plat.
+        Rectangle {
+            visible: Navigation.state !== "preview"
+            width: 56; height: 56; radius: 28
+            color: viewHover.containsMouse ? Theme.alpha("#1a2333", 0.95) : Theme.alpha("#0b111c", 0.92)
+            border.width: 1; border.color: root.view3d ? Theme.alpha(Theme.blue, 0.7) : Theme.alpha(Theme.panelBorder, 0.22)
+            Text {
+                anchors.centerIn: parent
+                text: root.view3d ? "2D" : "3D"
+                font.family: Theme.fontFamily; font.pixelSize: 16; font.weight: Font.Bold
+                color: root.view3d ? Theme.blueLight : Theme.textPrimary
+            }
+            MouseArea {
+                id: viewHover
+                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onClicked: root.setView3d(!root.view3d)
+            }
+        }
         Repeater {
             model: [
                 { icon: "ph-plus", act: "in" },
@@ -515,6 +567,9 @@ Item {
         anchors.bottomMargin: root.guiding && root.panel === "" ? 116 : 28
         width: meters / map.metersPerPixel
         height: 26
+        // Une échelle n'a de sens qu'à plat : en perspective, un mètre n'a
+        // pas la même longueur en haut et en bas de l'écran.
+        visible: map.tilt < 0.01
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: scaleBar.meters >= 1000 ? (scaleBar.meters / 1000) + " km" : scaleBar.meters + " m"

@@ -16,7 +16,7 @@ avant de l'ouvrir ou de le livrer.
 | Police **Inter** | `assets/fonts/inter/` | SIL Open Font License 1.1 | joindre le texte de la licence à toute redistribution ; ne pas vendre la police seule |
 | Icônes **Phosphor** (v2.1) | `assets/fonts/phosphor/` | MIT | conserver la mention de droit d'auteur et le texte de la licence |
 | Données **OpenStreetMap** | `map/source/gdiz.osm.json`, `map/gdiz.map.json` | ODbL 1.0 | mention « © contributeurs OpenStreetMap » visible sur la carte (elle l'est, `NavigationScreen.qml`) ; une base dérivée redistribuée reste sous ODbL |
-| Images du véhicule | `assets/images/` | **à établir** | rendus tirés d'un modèle 3D et d'images produits par des outils de génération (Meshy, ChatGPT, d'après les noms de fichiers de la maquette d'origine) : vérifier les conditions d'usage commercial de ces outils |
+| Images du véhicule, dont les 72 vues de la carte 3D | `assets/images/`, `assets/images/navette/` | **à établir** | rendus tirés d'un modèle 3D et d'images produits par des outils de génération (Meshy, ChatGPT, d'après les noms de fichiers de la maquette d'origine) : vérifier les conditions d'usage commercial de ces outils |
 
 Le texte des licences OFL et MIT n'est pas encore joint au dépôt : à ajouter
 avec la licence du projet.

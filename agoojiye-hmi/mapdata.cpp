@@ -148,8 +148,22 @@ bool MapData::load(const QString &path, QString *error)
     }
     for (const QJsonValue &v : o.value("rail").toArray())
         m_rails.append(readFlat(v));
-    for (const QJsonValue &v : o.value("buildings").toArray())
-        m_buildings.append(readFlat(v));
+    for (const QJsonValue &v : o.value("buildings").toArray()) {
+        const QPolygonF poly = readFlat(v);
+        m_buildings.append(poly);
+        // Hauteur estimée d'après l'emprise au sol : un grand hangar d'usine
+        // est haut, une guérite ne l'est pas. Une petite variation, fixe pour
+        // un bâtiment donné, évite un quartier de boîtes toutes identiques.
+        double area = 0;
+        for (int i = 0; i < poly.size(); i++) {
+            const QPointF &a = poly[i], &b = poly[(i + 1) % poly.size()];
+            area += a.x() * b.y() - b.x() * a.y();
+        }
+        area = qAbs(area) / 2;
+        const double base = area < 150 ? 4 : area < 600 ? 6 : area < 3000 ? 9 : 11;
+        const double vary = ((m_buildings.size() * 37) % 9 - 4) * 0.2;      // ±0,8 m
+        m_buildingHeights.append(base + vary);
+    }
     for (const QJsonValue &v : o.value("gates").toArray())
         m_gates.append(QPointF(v.toArray().at(0).toDouble(), v.toArray().at(1).toDouble()));
 

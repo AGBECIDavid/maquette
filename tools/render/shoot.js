@@ -24,8 +24,35 @@ const server = http.createServer((req, res) => {
   });
 });
 
+// The Chromium to drive: CHROMIUM=<path> if given, else the one preinstalled
+// in the container, else whatever Playwright itself downloaded (undefined).
+function findChromium() {
+  const candidates = [process.env.CHROMIUM, '/opt/pw-browsers/chromium'];
+  for (const c of candidates) if (c && fs.existsSync(c)) return c;
+  return undefined;
+}
+
 // Each shot: [name, width, height, azimuth°, elevation°, distance×, fov]
-const shots = JSON.parse(fs.readFileSync(path.join(ROOT, 'shots.json'), 'utf8'));
+//   node shoot.js <out>                 the shots listed in shots.json
+//   node shoot.js <out> --turntable     the map sprites: one view of the
+//                                       vehicle every 5°, seen from the 3D
+//                                       map's camera (see TURNTABLE below)
+//
+// TURNTABLE. The 3D map draws the vehicle as a picture chosen by heading, so
+// the pictures must be taken from the map camera's elevation — change one,
+// change the other (kElevation in agoojiye-hmi/mapview.cpp). A narrow field
+// of view keeps the picture valid wherever the vehicle sits on screen.
+// Front of the model faces -x: azimuth 90 looks at it from behind.
+const TURNTABLE = { step: 5, size: 256, el: 28, dist: 3.1, fov: 9 };
+const turntable = process.argv.includes('--turntable');
+const shots = turntable
+  ? Array.from({ length: 360 / TURNTABLE.step }, (_, i) => ({
+      name: 'navette-' + String(i * TURNTABLE.step).padStart(3, '0'),
+      w: TURNTABLE.size, h: TURNTABLE.size,
+      // i*step is the vehicle's heading relative to the camera, clockwise.
+      az: (90 + i * TURNTABLE.step) % 360,
+      el: TURNTABLE.el, dist: TURNTABLE.dist, fov: TURNTABLE.fov }))
+  : JSON.parse(fs.readFileSync(path.join(ROOT, 'shots.json'), 'utf8'));
 const outDir = process.argv[2] || path.join(ROOT, 'out');
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -36,7 +63,7 @@ fs.mkdirSync(outDir, { recursive: true });
   // Playwright version would otherwise download, and force software GL so
   // WebGL works without a GPU.
   const browser = await chromium.launch({
-    executablePath: '/opt/pw-browsers/chromium-1194/chrome-linux/chrome',
+    executablePath: findChromium(),
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });

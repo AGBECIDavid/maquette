@@ -10,6 +10,7 @@
 #include <QVariant>
 #include <QStringList>
 #include <QVariantList>
+#include <cmath>
 #include <cstdio>
 #include <QElapsedTimer>
 #include <QDateTime>
@@ -532,6 +533,9 @@ int main(int argc, char *argv[])
     //   demarrer          lancer le guidage          arreter    tout annuler
     //   panneau=<nom>     ouvrir un panneau de l'écran (search, origin, steps)
     //   ecran=<clé>       aller à un écran (dash, nav…)
+    //   vue=3d | vue=2d   basculer la carte (comme le bouton 2D / 3D)
+    //   @projection       carte → écran → carte : l'écart, en mètres, sur la
+    //                     position de la navette et quatre points autour
     //   @attendre=<s>     laisser rouler             @etat      imprimer l'état
     //   @jusqua=<état>    attendre un état (arrived, guiding…), 300 s au plus
     //   @capture=<nom>    capture d'écran dans HMI_NAV_DIR
@@ -632,6 +636,9 @@ int main(int argc, char *argv[])
                     QMetaObject::invokeMethod(nav, "stop");
                 } else if (key == "ecran") {
                     QMetaObject::invokeMethod(appState, "go", Q_ARG(QVariant, arg));
+                } else if (key == "vue") {
+                    if (QObject *screen = window->findChild<QObject *>("navigationScreen"))
+                        QMetaObject::invokeMethod(screen, "setView3d", Q_ARG(QVariant, arg == "3d"));
                 } else if (key == "panneau") {
                     if (QObject *screen = window->findChild<QObject *>("navigationScreen"))
                         screen->setProperty("panel", arg);
@@ -653,6 +660,28 @@ int main(int argc, char *argv[])
                            c.value("ms").toLongLong(),
                            qPrintable((c.value("failures").toStringList() + c.value("unsnapped").toStringList())
                                           .mid(0, 10).join(',')));
+                } else if (key == "@projection") {
+                    // Un toucher doit désigner le point de carte qui est
+                    // dessiné sous le doigt, dans les deux vues : on projette
+                    // des points à l'écran, on revient à la carte, et on
+                    // mesure ce qui s'est perdu en route.
+                    auto *mapItem = window->findChild<QQuickItem *>("navigationMap");
+                    double worst = -1;
+                    if (mapItem) {
+                        const double vx = nav->property("vehicleX").toDouble();
+                        const double vy = nav->property("vehicleY").toDouble();
+                        const double offsets[5][2] = { { 0, 0 }, { 25, 0 }, { -25, 0 }, { 0, 40 }, { 0, -15 } };
+                        for (const auto &o : offsets) {
+                            QPointF screen, back;
+                            QMetaObject::invokeMethod(mapItem, "toScreen", Q_RETURN_ARG(QPointF, screen),
+                                                      Q_ARG(double, vx + o[0]), Q_ARG(double, vy + o[1]));
+                            QMetaObject::invokeMethod(mapItem, "toMap", Q_RETURN_ARG(QPointF, back),
+                                                      Q_ARG(double, screen.x()), Q_ARG(double, screen.y()));
+                            worst = qMax(worst, std::hypot(back.x() - vx - o[0], back.y() - vy - o[1]));
+                        }
+                    }
+                    printf("projection|inclinaison=%.2f|ecart_m=%.3f\n",
+                           mapItem ? mapItem->property("tilt").toDouble() : -1, worst);
                 } else if (key == "@rendu") {
                     // On force la carte à se redessiner entièrement à chaque
                     // image : c'est le pire cas, celui d'une carte qui défile.

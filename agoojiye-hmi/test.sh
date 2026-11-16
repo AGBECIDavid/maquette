@@ -217,7 +217,7 @@ hv_probe() {   # motif → "nb_défauts,bloquant"
 echo "· assistant vocal"
 
 say() {   # phrases [panne] → un statut par phrase, séparés par des espaces
-    QT_QPA_PLATFORM=offscreen HMI_VOICE="$1" ${2:+HMI_FAULT="$2"} \
+    env QT_QPA_PLATFORM=offscreen HMI_VOICE="$1" ${2:+HMI_FAULT="$2"} \
         ./build/agoojiye-hmi 2>/dev/null | grep -v '^@' | cut -d'|' -f1 | tr '\n' ' ' | sed 's/ $//'
 }
 expect() {   # attendu, obtenu, message
@@ -430,11 +430,38 @@ awk -v e="$(echo "$ETAT2" | field ecart_max)" 'BEGIN { exit !(e < 10) }' \
     || fail "faux écart au départ d'un trajet à rebours du cap : $(echo "$ETAT2" | field ecart_max) m"
 [ "$(echo "$ETAT2" | field recalculs)" = "0" ] || fail "recalcul intempestif au départ : $ETAT2"
 MS="$(echo "$OUT" | grep '^rendu|' | field moyenne_ms)"
-# Budget : 40 ms par dessin complet, soit 25 images/s au pire, sur la machine
-# de recette en rendu logiciel. Une régression de rendu (cache perdu, dessin
+# Budget : 70 ms par dessin complet en vue 3D (celle du guidage par défaut),
+# sur la machine de recette en rendu logiciel ; la vue 2D a le sien, plus
+# serré, plus bas. Une régression de rendu (cache perdu, dessin
 # de tout le réseau à chaque image) le fait exploser bien avant la cible.
-awk -v m="$MS" 'BEGIN { exit !(m >= 0 && m < 40) }' || fail "dessin de la carte trop lent : $MS ms par image"
+awk -v m="$MS" 'BEGIN { exit !(m >= 0 && m < 70) }' || fail "dessin de la carte trop lent : $MS ms par image"
 echo "  trajet suivi jusqu'à l'arrivée ; carte dessinée en $MS ms"
+
+# Les deux vues de la carte. Hors guidage, la carte est à plat et le bouton la
+# fait basculer en perspective ; en guidage, elle est en perspective par
+# défaut et le bouton la remet à plat. Dans les deux vues : aucun
+# avertissement, un toucher désigne bien le point dessiné sous le doigt
+# (carte → écran → carte à moins de 50 cm), et le dessin tient son budget.
+OUT="$(nav "@attendre=1|@projection|@rendu=20|vue=3d|@attendre=1.5|@capture=nav-carte-3d|@projection|@rendu=20|aller=porte-7|@attendre=1.5|@projection|demarrer|@attendre=3|@capture=nav-guidage-3d|@projection|@rendu=20|vue=2d|@attendre=0.4|@capture=nav-bascule|@attendre=1.5|@capture=nav-guidage-2d|@projection|@rendu=20|@etat" "" 4)"
+echo "$OUT" | grep -vE "^(pas|annonce|etat|rendu|verif|projection)\|" | grep -vE "$NOISE" | grep . && fail "avertissements pendant la bascule 2D / 3D"
+[ "$(echo "$OUT" | grep -c '^projection|')" -eq 5 ] || fail "la vérification de projection n'a pas tourné cinq fois"
+TILTS="$(echo "$OUT" | grep '^projection|' | sed 's/.*inclinaison=\([^|]*\).*/\1/' | tr '\n' ' ')"
+# à plat · en perspective · à plat le temps de l'aperçu · perspective en guidage · à plat
+[ "$TILTS" = "0.00 1.00 0.00 1.00 0.00 " ] || fail "la carte n'est pas dans la vue attendue (inclinaisons : $TILTS)"
+echo "$OUT" | grep '^projection|' | while IFS= read -r LINE; do
+    awk -v e="$(echo "$LINE" | field ecart_m)" 'BEGIN { exit !(e >= 0 && e < 0.5) }' \
+        || { echo "ÉCHEC — un toucher ne désigne pas le point dessiné : $LINE" >&2; exit 1; }
+done || exit 1
+I=0
+for MS in $(echo "$OUT" | grep '^rendu|' | sed 's/.*moyenne_ms=//'); do
+    I=$((I + 1))
+    case $I in 1|4) LIMIT=40; VUE=2D ;; *) LIMIT=70; VUE=3D ;; esac
+    awk -v m="$MS" -v l="$LIMIT" 'BEGIN { exit !(m >= 0 && m < l) }' \
+        || fail "dessin de la vue $VUE trop lent : $MS ms par image (budget $LIMIT)"
+done
+[ $I -eq 4 ] || fail "les temps de dessin des deux vues n'ont pas tous été mesurés"
+echo "$OUT" | grep '^etat|' | tail -1 | grep -q "^etat|guiding|.*recalculs=0" || fail "la bascule de vue a perturbé le guidage"
+echo "  vues 2D et 3D : $(echo "$OUT" | grep '^rendu|' | sed 's/.*moyenne_ms=//' | tr '\n' ' ')ms (2D, 3D, 3D en guidage, 2D en guidage)"
 
 # Signal GPS perdu en roulant : la position est estimée, le guidage continue
 # sans recalcul intempestif, puis le signal revient.

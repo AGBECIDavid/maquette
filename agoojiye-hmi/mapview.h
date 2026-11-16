@@ -1,6 +1,9 @@
 #pragma once
 
 #include <QHash>
+#include <QImage>
+#include <QPen>
+#include <QTransform>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
 #include <QVector>
@@ -35,6 +38,11 @@ class MapView : public QQuickPaintedItem
     Q_PROPERTY(double vehicleHeading MEMBER m_vh WRITE setVehicleHeading NOTIFY viewChanged)
     Q_PROPERTY(QString selectedPlace MEMBER m_selected WRITE setSelectedPlace NOTIFY viewChanged)
 
+    // Inclinaison de la vue : 0 = carte à plat (2D), 1 = perspective (3D).
+    // L'écran l'anime entre les deux ; tout ce qui est entre est dessiné aussi,
+    // la carte bascule donc au lieu de sauter.
+    Q_PROPERTY(double tilt MEMBER m_tilt WRITE setTilt NOTIFY viewChanged)
+
     Q_PROPERTY(double metersPerPixel READ metersPerPixel NOTIFY viewChanged)
     // Temps moyen d'un dessin complet de la carte, en ms (recette).
     Q_PROPERTY(double paintMs READ paintMs)
@@ -53,6 +61,7 @@ public:
     void setVehicleX(double v) { set(m_vx, v); }
     void setVehicleY(double v) { set(m_vy, v); }
     void setVehicleHeading(double v) { set(m_vh, v); }
+    void setTilt(double v) { set(m_tilt, qBound(0.0, v, 1.0)); }
     void setSelectedPlace(const QString &id);
     double metersPerPixel() const { return 1.0 / m_zoom; }
     double paintMs() const { return m_paintCount ? m_paintTotal / m_paintCount : 0; }
@@ -80,10 +89,41 @@ private:
     void haloText(QPainter *p, const QPointF &at, const QString &text, const QColor &color,
                   bool centered = false) const;
 
+    // ---- perspective (vue 3D) ----
+    // La caméra de la vue inclinée : derrière et au-dessus du centre de la vue,
+    // regardant vers lui. Calculée une fois par dessin.
+    struct Camera {
+        bool tilted = false;
+        QTransform flat;        // carte → repère caméra au sol : x à droite, y vers soi, en mètres
+        double sinE = 1, cosE = 0, focal = 1, dist = 1, cx = 0, cy = 0;
+        double horizon = -1e9;  // ordonnée écran de l'horizon
+        double vMin = -1e18;    // en deçà (vers la caméra), le sol est hors champ : on le coupe
+        // Point de la carte à la hauteur h → écran. Faux s'il est derrière la caméra.
+        bool project(const QPointF &map, double h, QPointF *screen, double *depth = nullptr) const;
+    };
+    Camera camera() const;
+    bool onScreen(const Camera &cam, const QPointF &map, QPointF *screen, double *depth = nullptr) const;
+    QRectF visibleGround(const Camera &cam) const;
+    QPen linePen(const QColor &c, double widthPx, Qt::PenStyle style = Qt::SolidLine) const;
+    QVector<QPolygonF> groundPieces(const Camera &cam, const QPolygonF &poly, bool closed) const;
+    const QVector<QPolygonF> &roadOutline(const MapData &map, int road, double widthMeters) const;
+    void fillGround(QPainter *p, const Camera &cam, const QVector<QPolygonF> &outline, const QColor &color) const;
+    void drawGround3d(QPainter *p, const MapData &map, const Camera &cam, const QRectF &visible) const;
+    void drawRoutes3d(QPainter *p, const Camera &cam) const;
+    void drawSky(QPainter *p, const Camera &cam) const;
+    void drawBuildings3d(QPainter *p, const MapData &map, const Camera &cam, const QRectF &visible) const;
+    void drawVehicle3d(QPainter *p, const Camera &cam, double opacity) const;
+    const QImage &vehicleSprite(int index, bool grey) const;
+
     double m_cx = 0, m_cy = 0, m_zoom = 0.3, m_bearing = 0;
     double m_ax = 0.5, m_ay = 0.5;
     double m_vx = 0, m_vy = 0, m_vh = 0;
     QString m_selected;
+    double m_tilt = 0;
+    mutable QHash<int, QImage> m_sprites;
+    // Contours des routes à leur largeur réelle, en coordonnées de carte :
+    // calculés une fois, projetés à chaque image.
+    mutable QHash<quint64, QVector<QPolygonF>> m_outlines;
     double m_paintTotal = 0;
     int m_paintCount = 0;
 

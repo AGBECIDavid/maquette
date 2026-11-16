@@ -304,7 +304,7 @@ agoojiye-hmi/
 │   └── screens/            11 écrans + 2 couches
 └── assets/
     ├── fonts/              Phosphor (2) + Inter (4) — 3,3 Mo
-    └── images/             rendus du véhicule, cartes, pochettes — 1,8 Mo
+    └── images/             rendus du véhicule, pochettes ; navette/ : 72 vues pour la carte 3D — 2,5 Mo
 ```
 
 Environ 18 500 lignes de QML, C++, JavaScript, shell et Python.
@@ -469,11 +469,14 @@ destination en cours.
 Détails, mise à jour de la carte, branchement du GPS : [BACKEND.md](BACKEND.md),
 §« La carte et le GPS ».
 
-**Vue 3D (à venir).** Un bouton 2D / 3D basculera vers une vue en
-perspective, bâtiments en volume, avec le véhicule lui-même à la place de la
-flèche. Elle sera dessinée sans GPU, comme le reste : la vraie 3D (Qt
-Quick 3D) exige un GPU et une licence GPL ou commerciale. Les deux options,
-le choix et ses raisons : [CARTE-3D.md](CARTE-3D.md).
+**Vue 3D.** Le bouton **2D / 3D**, près de la boussole, fait basculer la
+carte en perspective : routes à leur largeur réelle, bâtiments en volume,
+horizon, et le véhicule lui-même à la place de la flèche (72 vues du modèle
+3D, choisies selon le cap). En guidage, la carte est en 3D par défaut, caméra
+derrière la navette ; hors guidage, en 2D ; l'aperçu des itinéraires reste
+toujours à plat. Le choix est mémorisé. Tout est dessiné sans GPU : la vraie
+3D (Qt Quick 3D) exige un GPU et une licence GPL ou commerciale. Les deux
+options, le choix, la réalisation et les mesures : [CARTE-3D.md](CARTE-3D.md).
 
 ### 6.4 Les alertes et la qualité des signaux
 
@@ -733,7 +736,7 @@ Treize étapes (`--sans-production` saute la dernière, qui recompile tout) :
 | 8 | Assistant vocal | une commande hors table est acceptée, un ouvrant s'ouvre en roulant, un « oui » agit après que la navette a démarré, ou un capteur muet est annoncé comme une valeur |
 | 9 | Conversation | le modèle fait prononcer une action qu'il prétend avoir faite, le son n'est pas découpé et compris phrase par phrase, l'assistant répond sans avoir été appelé, le dialogue avec le modèle sort des règles de la table, ou un modèle qui ment obtient l'action ou fait prononcer son mensonge |
 | 10 | Annonces d'alerte | la ceinture, son retour à la normale, la batterie aux seuils ou le défaut système ne sont pas annoncés, ou une annonce est répétée à tort |
-| 11 | Navigation | une destination n'est pas atteignable depuis une autre, un itinéraire prend un sens unique à rebours, un trajet simulé n'arrive pas, s'écarte de son tracé ou n'annonce pas ses consignes, le GPS perdu n'est pas estimé puis repris, un itinéraire est proposé sans position, la carte met plus de 40 ms à se dessiner, ou un départ à rebours du cap est pris pour une sortie d'itinéraire |
+| 11 | Navigation | une destination n'est pas atteignable depuis une autre, un itinéraire prend un sens unique à rebours, un trajet simulé n'arrive pas, s'écarte de son tracé ou n'annonce pas ses consignes, le GPS perdu n'est pas estimé puis repris, un itinéraire est proposé sans position, la carte met plus de 40 ms à se dessiner, ou un départ à rebours du cap est pris pour une sortie d'itinéraire, ou, dans l'une des deux vues 2D / 3D, un toucher ne désigne pas le point dessiné, le dessin dépasse son budget (40 ms à plat, 70 ms en perspective) ou la bascule perturbe le guidage |
 | 12 | Entrées malformées | un fichier son ou une carte corrompus font planter le programme au lieu d'être refusés |
 | 13 | Construction de production | le binaire `-DAGOOJIYE_PRODUCTION=ON` ne se construit pas, garde le simulateur ou un outil de recette, ou réagit à une variable `HMI_*` |
 
@@ -776,7 +779,7 @@ d'un défaut qui n'appartient qu'à l'échantillonnage.
 | `HMI_BOOT_FRAMES=<dir>` | capture la séquence de démarrage image par image |
 | `HMI_ASSISTANT="a\|b\|…"` | rejoue des phrases entendues, mot de réveil compris ; `@clavier:texte`, `@vitesse=N`, `@etat`, `@attendre=N`, `@set:propriété=valeur` |
 | `HMI_VOICE_WAV=fichier.wav` | fait passer un enregistrement par le chemin du micro |
-| `HMI_NAV="pas\|pas\|…"` | pilote la navigation : `aller=<id>`, `point=x,y`, `depart=<id>`, `route=<n>`, `demarrer`, `arreter`, `ecran=<clé>`, `panneau=<nom>`, `@attendre=N`, `@jusqua=<état>`, `@etat`, `@verifier`, `@rendu=N`, `@capture=<nom>` |
+| `HMI_NAV="pas\|pas\|…"` | pilote la navigation : `aller=<id>`, `point=x,y`, `depart=<id>`, `route=<n>`, `demarrer`, `arreter`, `ecran=<clé>`, `vue=3d`, `vue=2d`, `@projection`, `panneau=<nom>`, `@attendre=N`, `@jusqua=<état>`, `@etat`, `@verifier`, `@rendu=N`, `@capture=<nom>` |
 | `HMI_NAV_DIR=<dir>` | dossier des captures de `HMI_NAV` |
 | `HMI_SIM_SPEED=<n>` | le simulateur roule n fois plus vite (recette) |
 | `AGOOJIYE_NO_PERSIST=1` | n'écrit pas les réglages de navigation (dernière position, récents) ; la recette le pose |
@@ -795,8 +798,8 @@ dit à quelle construction on a affaire.
 ### 8.4 Ce qui n'est pas encore mesuré
 
 **La fluidité d'animation sur le matériel réel n'a jamais été mesurée.** Seul
-le dessin de la carte l'est, en rendu logiciel sur la machine de recette : 15 à
-25 ms par image (étape 11, budget 40 ms). Toutes
+le dessin de la carte l'est, en rendu logiciel sur la machine de recette : 14 à
+18 ms par image en 2D, 24 à 32 ms en 3D (étape 11, budgets 40 et 70 ms). Toutes
 les exécutions de recette passent par `QT_QPA_PLATFORM=offscreen`, qui ne dit
 rien du nombre d'images par seconde sur la cible. C'est la première chose à faire
 dès qu'un exemplaire du matériel est disponible : `QSG_RENDER_TIMING=1` et une

@@ -75,6 +75,10 @@ class Navigation : public QObject
     Q_PROPERTY(bool offRoute READ offRoute NOTIFY guidanceChanged)
     Q_PROPERTY(bool voiceGuidance READ voiceGuidance WRITE setVoiceGuidance NOTIFY voiceGuidanceChanged)
     Q_PROPERTY(QStringList recents READ recents NOTIFY recentsChanged)
+    // Vue de la carte, mémorisée : 3D pendant un guidage, 2D le reste du
+    // temps, tant que le conducteur n'en a pas décidé autrement.
+    Q_PROPERTY(bool view3dGuiding READ view3dGuiding WRITE setView3dGuiding NOTIFY viewPrefsChanged)
+    Q_PROPERTY(bool view3dBrowsing READ view3dBrowsing WRITE setView3dBrowsing NOTIFY viewPrefsChanged)
 
     // ---- pour le simulateur ----
     // Le chemin que suit la navette simulée : l'itinéraire pendant le guidage,
@@ -129,6 +133,10 @@ public:
     bool voiceGuidance() const { return m_voice; }
     void setVoiceGuidance(bool on);
     QStringList recents() const { return m_recents; }
+    bool view3dGuiding() const { return m_view3dGuiding; }
+    bool view3dBrowsing() const { return m_view3dBrowsing; }
+    void setView3dGuiding(bool on);
+    void setView3dBrowsing(bool on);
 
     QVariantList drivePath() const { return m_drivePath; }
     int drivePathVersion() const { return m_drivePathVersion; }
@@ -168,6 +176,7 @@ signals:
     void guidanceChanged();
     void voiceGuidanceChanged();
     void recentsChanged();
+    void viewPrefsChanged();
     void drivePathChanged();
     // Une consigne à dire. Main.qml la confie à la synthèse vocale.
     void announce(const QString &text);
@@ -234,6 +243,7 @@ private:
     QSet<int> m_spokenFar, m_spokenNear;
     bool m_voice = true;
     QStringList m_recents;
+    bool m_view3dGuiding = true, m_view3dBrowsing = false;
     double m_arrivedFor = 0;
     double m_dt = 0.1;
     double m_maxDeviation = 0;

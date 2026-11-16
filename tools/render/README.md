@@ -26,3 +26,17 @@ Les prises de vue se décrivent dans `shots.json` :
 Le rendu tourne dans le Chromium livré avec le conteneur, en WebGL logiciel
 (SwiftShader) — aucun GPU requis. L'éclairage est volontairement sous-exposé
 pour que le véhicule reste dans la palette nuit de l'interface.
+
+## Les vues du véhicule pour la carte 3D
+
+La carte 3D de l'IHM dessine la navette à partir de 72 vues, une tous les 5°
+de cap, prises sous l'angle de sa caméra :
+
+```bash
+node shoot.js sortie --turntable                 # 3 à 4 minutes, sans GPU
+python3 optimize.py sortie ../../agoojiye-hmi/assets/images/navette   # demande Pillow
+```
+
+`CHROMIUM=/chemin/vers/chrome node shoot.js …` désigne un autre navigateur que
+celui du conteneur. Les réglages (`TURNTABLE` dans `shoot.js`) sont liés à des
+constantes de `agoojiye-hmi/mapview.cpp` : voir `agoojiye-hmi/CARTE-3D.md`.

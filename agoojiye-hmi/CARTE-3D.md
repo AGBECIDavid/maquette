@@ -1,7 +1,7 @@
 # Carte 3D — décision d'architecture
 
-Décision du 16 novembre 2026. État : **validée, développement à venir**. Ce
-document dit ce qui est demandé, les deux façons de le faire, celle qui est
+Décision du 16 novembre 2026. État : **option B réalisée** (voir « Ce qui a
+été fait » en fin de document). Ce document dit ce qui est demandé, les deux façons de le faire, celle qui est
 retenue pour le moment, pourquoi, et ce qui ferait changer d'avis.
 
 ## Ce qui est demandé
@@ -63,7 +63,7 @@ d'images rendues à l'avance depuis le vrai modèle 3D, sous 72 angles (tous les
 
 Ce que B coûte, et qu'on accepte : pas de rotation libre de la caméra autour
 du véhicule, pas d'ombres ni d'éclairage réaliste, et une navette qui tourne
-par pas de 5° (lissé par un fondu entre deux images).
+par pas de 5°.
 
 ## Ce qui ferait passer à A
 
@@ -86,25 +86,74 @@ Les trois conditions ensemble :
   utilisé pour les images des autres écrans) en tire les 72 vues. Les
   conditions d'usage commercial de ce modèle restent à vérifier (TIERS.md).
 
-## Plan de réalisation (B)
+## Ce qui a été fait (B)
 
-1. **Images de la navette** : 72 vues détourées depuis le modèle, à
-   l'inclinaison de la caméra 3D ; une variante grisée pour « position perdue ».
-2. **Perspective dans `MapView`** : projection du sol, routes et itinéraire au
-   sol, bâtiments extrudés triés par distance, horizon et ciel en dégradé,
-   étiquettes des lieux redressées.
-3. **Bouton 2D / 3D** près de la boussole ; bascule animée (la carte
-   s'incline) ; choix mémorisé ; 3D par défaut en guidage.
-4. **Gestes inchangés** : glisser, zoomer, recentrer, toucher un lieu, appui
-   long — dans les deux vues.
-5. **Recette** : captures des deux vues, bascule pendant un guidage, et un
-   budget de temps de dessin pour la 3D (à fixer après la première mesure).
+| | |
+|---|---|
+| Bouton **2D / 3D** | près de la boussole ; il affiche la vue vers laquelle il mène. La carte bascule en 0,8 s au lieu de sauter |
+| Choix mémorisé | par usage : en guidage (3D par défaut) et hors guidage (2D par défaut) |
+| Aperçu des itinéraires | **toujours à plat** : comparer des trajets se fait vu de dessus ; essayé en perspective, c'était moins lisible |
+| Sol | zones, routes à leur largeur réelle, itinéraire en ruban sur la chaussée |
+| Bâtiments | 251 volumes, hauteurs estimées, dessinés du plus loin au plus proche |
+| Lointain | horizon, ciel et brume : sans elle, 6 km de carte s'écraseraient en une bande illisible |
+| Véhicule | 72 vues du modèle 3D (0,7 Mo au total), choisies selon le cap ; ombre au sol ; anneau bleu (GPS), orange en tirets (position estimée), véhicule gris (position perdue) |
+| Gestes | inchangés dans les deux vues ; un toucher désigne le point dessiné sous le doigt à moins de 50 cm (vérifié par la recette) |
 
-## Ce qui n'est pas encore connu
+### Comment c'est fait
 
-- **Le temps de dessin de la vue 3D.** La 2D prend 4 à 25 ms par image selon
-  la machine ; la 3D dessinera davantage (faces des bâtiments). Il sera mesuré
-  dès la première version, et sur la cible quand elle existera.
-- **Le rendu des 72 images** dépend de l'outil `tools/render/`, qui tourne
-  dans un navigateur sans GPU : à vérifier à cette résolution et à ce nombre
-  de vues.
+Le sol est un plan : le projeter à l'écran est une homographie. Routes et
+zones sont des polygones en coordonnées de carte (le contour de chaque route
+à sa largeur réelle est calculé une fois), coupés au bord du champ puis
+projetés point par point (`MapView::groundPieces`). Seuls les bâtiments et le
+véhicule ont une hauteur.
+
+**Une impasse à connaître :** la première version confiait l'homographie à
+QPainter (`QTransform` projectif). Le dessin était juste, mais prenait
+**250 ms à 2,5 s par image**. Projeter soi-même et dessiner sans
+transformation donne le même résultat en quelques dizaines de millisecondes.
+
+### Mesures
+
+Dessin complet de la carte, rendu logiciel, machine de recette (4 cœurs) :
+
+| Vue | Temps par image |
+|---|---|
+| 2D | 14 à 18 ms |
+| 3D, hors guidage | 24 à 27 ms |
+| 3D, en guidage | 27 à 32 ms |
+
+La recette refuse plus de 40 ms en 2D et 70 ms en 3D. **Sur la cible
+embarquée, rien n'est mesuré** : c'est la première chose à faire quand elle
+existera (`HMI_NAV="vue=3d|@rendu=20"`).
+
+### Refaire les images du véhicule
+
+```bash
+cd tools/render
+npm install three playwright
+cp ../../project/vehicle/*.glb model.glb
+node shoot.js sortie --turntable                 # 72 vues, 3 à 4 minutes
+python3 optimize.py sortie ../../agoojiye-hmi/assets/images/navette
+```
+
+L'inclinaison des prises de vue (`TURNTABLE.el` dans `shoot.js`) et celle de
+la caméra de la carte (`kElevation` dans `mapview.cpp`) doivent rester
+égales : 28°. Si le cadrage change, les deux constantes `kSpriteLength` et
+`kSpriteGroundY` de `mapview.cpp` sont à remesurer.
+
+### Limites
+
+- Les hauteurs des bâtiments sont **estimées** d'après leur emprise au sol.
+- Le véhicule tourne par pas de 5°, sans fondu entre deux vues : visible
+  seulement carte fixe, nord en haut ; en guidage la caméra le suit de
+  l'arrière et la vue ne change presque pas.
+- Un bâtiment très long vu de près peut en recouvrir un autre à tort
+  (tri par distance, pas de tampon de profondeur).
+- Vérifié sans écran seulement : gestes et fluidité réelle restent à essayer
+  sur un écran tactile.
+
+## Ce qui n'était pas connu au moment de la décision
+
+- Le temps de dessin de la vue 3D : mesuré depuis, voir « Mesures ».
+- La tenue de l'outil de rendu sur 72 vues : il les produit en 3 à 4 minutes,
+  sans GPU.

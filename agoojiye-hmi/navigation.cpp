@@ -71,6 +71,8 @@ Navigation::Navigation(QObject *parent)
         st.beginGroup(QStringLiteral("navigation"));
         m_voice = st.value(QStringLiteral("voice"), true).toBool();
         m_recents = st.value(QStringLiteral("recents")).toStringList();
+        m_view3dGuiding = st.value(QStringLiteral("view3dGuiding"), true).toBool();
+        m_view3dBrowsing = st.value(QStringLiteral("view3dBrowsing"), false).toBool();
         // La dernière position connue : c'est elle qu'on montre pendant que le
         // GPS cherche ses satellites au démarrage, plutôt qu'une carte vide.
         if (st.contains(QStringLiteral("lastX")) && m_map.isLoaded()) {
@@ -810,6 +812,24 @@ void Navigation::setVoiceGuidance(bool on)
     persist();
 }
 
+void Navigation::setView3dGuiding(bool on)
+{
+    if (on == m_view3dGuiding)
+        return;
+    m_view3dGuiding = on;
+    emit viewPrefsChanged();
+    persist();
+}
+
+void Navigation::setView3dBrowsing(bool on)
+{
+    if (on == m_view3dBrowsing)
+        return;
+    m_view3dBrowsing = on;
+    emit viewPrefsChanged();
+    persist();
+}
+
 void Navigation::remember(const QString &id)
 {
     m_recents.removeAll(id);
@@ -828,6 +848,8 @@ void Navigation::persist()
     st.beginGroup(QStringLiteral("navigation"));
     st.setValue(QStringLiteral("voice"), m_voice);
     st.setValue(QStringLiteral("recents"), m_recents);
+    st.setValue(QStringLiteral("view3dGuiding"), m_view3dGuiding);
+    st.setValue(QStringLiteral("view3dBrowsing"), m_view3dBrowsing);
     if (m_everFixed && m_positionState == QLatin1String("ok")) {
         st.setValue(QStringLiteral("lastX"), m_pos.x());
         st.setValue(QStringLiteral("lastY"), m_pos.y());

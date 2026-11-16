@@ -157,6 +157,79 @@ qt_add_qml_module(agoojiye-hmi
         assets/images/avatar-alice.jpg
         assets/images/settings-car.png
         map/gdiz.map.json
+        # Le véhicule sur la carte 3D : une vue tous les 5° (tools/render).
+        assets/images/navette/navette-000.png
+        assets/images/navette/navette-005.png
+        assets/images/navette/navette-010.png
+        assets/images/navette/navette-015.png
+        assets/images/navette/navette-020.png
+        assets/images/navette/navette-025.png
+        assets/images/navette/navette-030.png
+        assets/images/navette/navette-035.png
+        assets/images/navette/navette-040.png
+        assets/images/navette/navette-045.png
+        assets/images/navette/navette-050.png
+        assets/images/navette/navette-055.png
+        assets/images/navette/navette-060.png
+        assets/images/navette/navette-065.png
+        assets/images/navette/navette-070.png
+        assets/images/navette/navette-075.png
+        assets/images/navette/navette-080.png
+        assets/images/navette/navette-085.png
+        assets/images/navette/navette-090.png
+        assets/images/navette/navette-095.png
+        assets/images/navette/navette-100.png
+        assets/images/navette/navette-105.png
+        assets/images/navette/navette-110.png
+        assets/images/navette/navette-115.png
+        assets/images/navette/navette-120.png
+        assets/images/navette/navette-125.png
+        assets/images/navette/navette-130.png
+        assets/images/navette/navette-135.png
+        assets/images/navette/navette-140.png
+        assets/images/navette/navette-145.png
+        assets/images/navette/navette-150.png
+        assets/images/navette/navette-155.png
+        assets/images/navette/navette-160.png
+        assets/images/navette/navette-165.png
+        assets/images/navette/navette-170.png
+        assets/images/navette/navette-175.png
+        assets/images/navette/navette-180.png
+        assets/images/navette/navette-185.png
+        assets/images/navette/navette-190.png
+        assets/images/navette/navette-195.png
+        assets/images/navette/navette-200.png
+        assets/images/navette/navette-205.png
+        assets/images/navette/navette-210.png
+        assets/images/navette/navette-215.png
+        assets/images/navette/navette-220.png
+        assets/images/navette/navette-225.png
+        assets/images/navette/navette-230.png
+        assets/images/navette/navette-235.png
+        assets/images/navette/navette-240.png
+        assets/images/navette/navette-245.png
+        assets/images/navette/navette-250.png
+        assets/images/navette/navette-255.png
+        assets/images/navette/navette-260.png
+        assets/images/navette/navette-265.png
+        assets/images/navette/navette-270.png
+        assets/images/navette/navette-275.png
+        assets/images/navette/navette-280.png
+        assets/images/navette/navette-285.png
+        assets/images/navette/navette-290.png
+        assets/images/navette/navette-295.png
+        assets/images/navette/navette-300.png
+        assets/images/navette/navette-305.png
+        assets/images/navette/navette-310.png
+        assets/images/navette/navette-315.png
+        assets/images/navette/navette-320.png
+        assets/images/navette/navette-325.png
+        assets/images/navette/navette-330.png
+        assets/images/navette/navette-335.png
+        assets/images/navette/navette-340.png
+        assets/images/navette/navette-345.png
+        assets/images/navette/navette-350.png
+        assets/images/navette/navette-355.png
 )
 
 target_link_libraries(agoojiye-hmi

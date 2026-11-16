@@ -94,6 +94,9 @@ public:
     const QVector<MapPlace> &places() const { return m_places; }
     const QVector<MapArea> &areas() const { return m_areas; }
     const QVector<QPolygonF> &buildings() const { return m_buildings; }
+    // Hauteur de chaque bâtiment, en mètres. ESTIMÉE : OpenStreetMap n'en donne
+    // aucune pour la zone. Sert à la vue 3D ; ne jamais l'afficher comme une mesure.
+    const QVector<double> &buildingHeights() const { return m_buildingHeights; }
     const QVector<QPolygonF> &waterAreas() const { return m_waterAreas; }
     const QVector<QPolygonF> &waterLines() const { return m_waterLines; }
     const QVector<QPolygonF> &rails() const { return m_rails; }
@@ -178,6 +181,7 @@ private:
     QVector<MapPlace> m_places;
     QVector<MapArea> m_areas;
     QVector<QPolygonF> m_buildings, m_waterAreas, m_waterLines, m_rails;
+    QVector<double> m_buildingHeights;
     QVector<QPointF> m_gates;
 
     QVector<QPointF> m_nodePos;

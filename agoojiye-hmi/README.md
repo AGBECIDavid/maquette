@@ -164,6 +164,11 @@ une destination, jusqu'à trois itinéraires à comparer, « Démarrer » — pu
 guidage, consignes dites à voix haute, comme une application de GPS. Sans
 destination, la navette simulée fait le tour de la zone.
 
+Le bouton **2D / 3D** fait basculer la carte en perspective, bâtiments en
+volume, avec le véhicule lui-même à la place de la flèche ; c'est la vue par
+défaut pendant un guidage. Dessinée sans GPU, comme le reste :
+[CARTE-3D.md](CARTE-3D.md) dit pourquoi et comment.
+
 ```bash
 ./map.sh fetch        # retélécharger la zone depuis OpenStreetMap (rapport + aperçu)
 ./map.sh build        # après avoir modifié map/lieux.json (les destinations)

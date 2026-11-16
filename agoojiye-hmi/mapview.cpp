@@ -31,6 +31,33 @@ const QColor kText("#d5deec");
 const QColor kTextMuted("#8b98ad");
 const QColor kHalo("#0b111c");
 
+// ---- vue 3D ----
+// La caméra regarde le sol sous cet angle, et les images du véhicule ont été
+// prises sous le même (tools/render/shoot.js, TURNTABLE.el) : changer l'un
+// sans l'autre ferait flotter ou s'enfoncer la navette.
+constexpr double kElevation = 28.0;         // degrés au-dessus de l'horizontale
+constexpr double kFieldOfView = 50.0;       // ouverture verticale, degrés
+constexpr double kNearPlane = 4.0;          // m — rien n'est dessiné plus près de l'objectif
+
+// Les images du véhicule : 72 vues de 256 px, une tous les 5° de cap.
+constexpr int kSpriteStep = 5;
+constexpr double kSpriteLength = 243.0 / 256.0;     // longueur du véhicule / largeur de l'image (vue de profil)
+constexpr double kSpriteGroundY = 174.0 / 256.0;    // où tombe, dans l'image, le point du sol sous son centre
+constexpr double kVehicleLength = 5.2;              // m
+constexpr double kVehicleWidth = 2.0;
+
+const QColor kSkyTop("#060a12");
+const QColor kSkyHorizon("#16233a");
+const QColor kRoof("#27344b");
+const QColor kWallLight("#1f2a3e");
+const QColor kWallDark("#131b2a");
+
+QColor mix(const QColor &a, const QColor &b, double t)
+{
+    return QColor(int(a.red() + (b.red() - a.red()) * t), int(a.green() + (b.green() - a.green()) * t),
+                  int(a.blue() + (b.blue() - a.blue()) * t), int(a.alpha() + (b.alpha() - a.alpha()) * t));
+}
+
 QColor areaColor(const QString &k)
 {
     if (k == QLatin1String("residential")) return QColor("#111a26");
@@ -131,13 +158,6 @@ QPainterPath pathOf(const QPolygonF &pts, bool closed = false)
     return path;
 }
 
-QPen cosmetic(const QColor &c, double w, Qt::PenStyle style = Qt::SolidLine)
-{
-    QPen pen(c, w, style, Qt::RoundCap, Qt::RoundJoin);
-    pen.setCosmetic(true);
-    return pen;
-}
-
 } // namespace
 
 MapView::MapView(QQuickItem *parent)
@@ -202,14 +222,109 @@ void MapView::setSelectedPlace(const QString &id)
     emit viewChanged();
 }
 
+// =============================================================== perspective ==
+//
+// Vue 3D sans moteur 3D. Le sol est un plan : le projeter sur l'écran est une
+// homographie, que QTransform sait porter (matrice 3×3 projective). Tout ce
+// qui est au sol — zones, routes, itinéraire — se dessine donc avec le même
+// code qu'en 2D, sous une autre transformation. Seuls les objets qui ont une
+// hauteur (bâtiments, véhicule) sont projetés point par point.
+//
+// Repère caméra au sol : x vers la droite de l'écran, v vers le fond de la
+// scène, en mètres, origine au centre de la vue. La caméra est à la distance
+// `dist` de ce centre, à `kElevation` au-dessus de l'horizontale ; `focal`
+// (en pixels) fixe l'ouverture. À inclinaison nulle la formule redonne la
+// carte à plat, ce qui permet d'animer le passage de l'une à l'autre.
+
+MapView::Camera MapView::camera() const
+{
+    Camera c;
+    c.tilted = m_tilt > 0.001;
+    c.flat.rotate(-m_bearing);
+    c.flat.scale(1, -1);
+    c.flat.translate(-m_cx, -m_cy);
+    const double e = qDegreesToRadians(90.0 - m_tilt * (90.0 - kElevation));
+    c.sinE = std::sin(e);
+    c.cosE = std::cos(e);
+    c.focal = height() / (2 * std::tan(qDegreesToRadians(kFieldOfView / 2)));
+    // À la distance du centre de la vue, un mètre fait `m_zoom` pixels : le
+    // zoom garde le même sens dans les deux vues.
+    c.dist = c.focal / m_zoom;
+    c.cx = width() * m_ax;
+    c.cy = height() * m_ay;
+    c.horizon = c.cosE > 1e-6 ? c.cy - c.focal * c.sinE / c.cosE : -1e9;
+    // Le sol est coupé un peu sous le bas de l'écran, et en tout cas devant
+    // l'objectif : au-delà, les coordonnées projetées s'envolent.
+    const double below = c.cy - (height() + 120);       // négatif : sous l'ancre
+    const double denom = c.focal * c.sinE - below * c.cosE;
+    c.vMin = denom > 1e-6 ? below * c.dist / denom : -1e18;
+    if (c.cosE > 1e-6)
+        c.vMin = qMax(c.vMin, (kNearPlane - c.dist) / c.cosE);
+    return c;
+}
+
+bool MapView::Camera::project(const QPointF &map, double h, QPointF *screen, double *depth) const
+{
+    const QPointF g = flat.map(map);
+    const double u = g.x(), v = -g.y();
+    const double z = v * cosE - h * sinE + dist;
+    if (depth)
+        *depth = z;
+    if (z < kNearPlane)
+        return false;
+    *screen = QPointF(cx + focal * u / z, cy - focal * (v * sinE + h * cosE) / z);
+    return true;
+}
+
 QTransform MapView::world() const
 {
-    QTransform t;
-    t.translate(width() * m_ax, height() * m_ay);
-    t.rotate(-m_bearing);
-    t.scale(m_zoom, -m_zoom);
-    t.translate(-m_cx, -m_cy);
-    return t;
+    if (m_tilt <= 0.001) {
+        QTransform t;
+        t.translate(width() * m_ax, height() * m_ay);
+        t.rotate(-m_bearing);
+        t.scale(m_zoom, -m_zoom);
+        t.translate(-m_cx, -m_cy);
+        return t;
+    }
+    // L'homographie du sol (h = 0), écrite pour le repère « y vers soi » de
+    // `flat` : x' = focal·x + cx·w, y' = focal·sinE·y + cy·w, w = dist − cosE·y.
+    const Camera c = camera();
+    const QTransform proj(c.focal, 0, 0,
+                          -c.cx * c.cosE, c.focal * c.sinE - c.cy * c.cosE, -c.cosE,
+                          c.cx * c.dist, c.cy * c.dist, c.dist);
+    return c.flat * proj;
+}
+
+// Un point du sol est-il affichable ? Oui s'il est devant la caméra et, en
+// vue inclinée, assez sous l'horizon pour ne pas se perdre dans la brume.
+bool MapView::onScreen(const Camera &cam, const QPointF &map, QPointF *screen, double *depth) const
+{
+    if (!cam.project(map, 0, screen, depth))
+        return false;
+    return !cam.tilted || screen->y() > cam.horizon + 12;
+}
+
+// Le rectangle de carte qui contient tout le sol visible. En vue inclinée,
+// l'écran montre un trapèze qui s'élargit vers le fond ; on le borne à la
+// distance où la brume a tout recouvert.
+QRectF MapView::visibleGround(const Camera &cam) const
+{
+    const QTransform inv = world().inverted();
+    const double top = cam.tilted ? qMax(-60.0, cam.horizon + 14) : -60.0;
+    QPolygonF quad;
+    quad << QPointF(-60, top) << QPointF(width() + 60, top)
+         << QPointF(width() + 60, height() + 60) << QPointF(-60, height() + 60);
+    return inv.map(quad).boundingRect();
+}
+
+// Un trait d'épaisseur constante à l'écran, pour la carte à plat. En vue
+// inclinée, routes et itinéraire sont des surfaces au sol (roadOutline) : ils
+// rétrécissent avec la distance, ce qu'un trait ne sait pas faire.
+QPen MapView::linePen(const QColor &c, double widthPx, Qt::PenStyle style) const
+{
+    QPen pen(c, widthPx, style, Qt::RoundCap, Qt::RoundJoin);
+    pen.setCosmetic(true);
+    return pen;
 }
 
 QPointF MapView::toScreen(double x, double y) const
@@ -271,17 +386,36 @@ void MapView::paint(QPainter *p)
 
     // Ce qui est visible, en coordonnées de carte (avec une marge pour les
     // traits épais et les étiquettes qui débordent).
-    const QRectF visible = world().inverted().mapRect(QRectF(-60, -60, width() + 120, height() + 120));
+    const Camera cam = camera();
+    const QRectF visible = visibleGround(cam);
 
-    p->save();
-    p->setTransform(world());
-    drawBase(p, map, visible);
-    drawRoutes(p);
-    p->restore();
-
+    if (!cam.tilted) {
+        p->save();
+        p->setTransform(world());
+        drawBase(p, map, visible);
+        drawRoutes(p);
+        p->restore();
+    } else {
+        // Vue inclinée : tout est projeté ici, point par point, et dessiné
+        // sans transformation. (Confier l'homographie à QPainter donnait le
+        // même dessin en 250 ms à 2,5 s par image ; ainsi, quelques dizaines
+        // de millisecondes.)
+        drawGround3d(p, map, cam, visible);
+        drawRoutes3d(p, cam);
+        drawBuildings3d(p, map, cam, visible);
+        drawSky(p, cam);
+    }
     drawLabels(p, map);
     drawMarkers(p);
-    drawVehicle(p);
+    // Entre les deux vues, la flèche s'efface pendant que le véhicule apparaît.
+    const double vehicle3d = qBound(0.0, (m_tilt - 0.55) / 0.45, 1.0);
+    if (vehicle3d < 1) {
+        p->setOpacity(1 - vehicle3d);
+        drawVehicle(p);
+        p->setOpacity(1);
+    }
+    if (vehicle3d > 0)
+        drawVehicle3d(p, cam, vehicle3d);
 }
 
 void MapView::drawBase(QPainter *p, const MapData &map, const QRectF &visible) const
@@ -298,7 +432,7 @@ void MapView::drawBase(QPainter *p, const MapData &map, const QRectF &visible) c
     // c'est le cadre du service.
     if (!map.zone().isEmpty()) {
         p->setBrush(kZoneFill);
-        p->setPen(cosmetic(kZoneLine, 1.6, Qt::DashLine));
+        p->setPen(linePen(kZoneLine, 1.6, Qt::DashLine));
         p->drawPolygon(map.zone());
     }
 
@@ -307,7 +441,7 @@ void MapView::drawBase(QPainter *p, const MapData &map, const QRectF &visible) c
     for (const QPolygonF &w : map.waterAreas())
         p->drawPolygon(w);
     p->setBrush(Qt::NoBrush);
-    p->setPen(cosmetic(kWater.lighter(140), 1.6));
+    p->setPen(linePen(kWater.lighter(140), 1.6));
     for (const QPolygonF &w : map.waterLines())
         p->drawPolyline(w);
 
@@ -317,7 +451,7 @@ void MapView::drawBase(QPainter *p, const MapData &map, const QRectF &visible) c
         fill.setAlphaF(a);
         line.setAlphaF(a);
         p->setBrush(fill);
-        p->setPen(m_zoom > 0.4 ? cosmetic(line, 1) : Qt::NoPen);
+        p->setPen(m_zoom > 0.4 ? linePen(line, 1) : Qt::NoPen);
         for (const QPolygonF &b : map.buildings())
             if (b.boundingRect().intersects(visible))
                 p->drawPolygon(b);
@@ -347,11 +481,11 @@ void MapView::drawBase(QPainter *p, const MapData &map, const QRectF &visible) c
             if (pass == 0) {
                 if (!st.casing.isValid())
                     continue;
-                p->setPen(cosmetic(st.casing, w + qMax(1.5, w * 0.25)));
+                p->setPen(linePen(st.casing, w + qMax(1.5, w * 0.25)));
             } else if (st.dashed || road.privateAccess) {
-                p->setPen(cosmetic(st.fill, qMax(1.0, w * 0.7), Qt::DashLine));
+                p->setPen(linePen(st.fill, qMax(1.0, w * 0.7), Qt::DashLine));
             } else {
-                p->setPen(cosmetic(st.fill, w));
+                p->setPen(linePen(st.fill, w));
             }
             p->drawPath(paths[i]);
         }
@@ -402,9 +536,9 @@ void MapView::drawRoutes(QPainter *p) const
         if (i == nav->selectedRoute())
             continue;
         const QPainterPath path = pathOf(routes[i].pts);
-        p->setPen(cosmetic(kRouteAltCasing, w + 3));
+        p->setPen(linePen(kRouteAltCasing, w + 3));
         p->drawPath(path);
-        p->setPen(cosmetic(kRouteAlt, w));
+        p->setPen(linePen(kRouteAlt, w));
         p->drawPath(path);
     }
 
@@ -424,24 +558,24 @@ void MapView::drawRoutes(QPainter *p) const
         todo << r.pts[i];
 
     if (guiding && along > 1) {
-        p->setPen(cosmetic(kRouteDone, w * 0.8));
+        p->setPen(linePen(kRouteDone, w * 0.8));
         p->drawPath(pathOf(done));
     }
     const QPainterPath path = pathOf(todo);
     QColor glow = kRouteFill;
     glow.setAlpha(45);
-    p->setPen(cosmetic(glow, w + 10));
+    p->setPen(linePen(glow, w + 10));
     p->drawPath(path);
-    p->setPen(cosmetic(kRouteCasing, w + 3));
+    p->setPen(linePen(kRouteCasing, w + 3));
     p->drawPath(path);
-    p->setPen(cosmetic(kRouteFill, w));
+    p->setPen(linePen(kRouteFill, w));
     p->drawPath(path);
 }
 
 void MapView::drawLabels(QPainter *p, const MapData &map) const
 {
     const Navigation *nav = Navigation::instance();
-    const QTransform tw = world();
+    const Camera cam = camera();
     const QRectF screen(0, 0, width(), height());
     QVector<QRectF> taken;
     auto free = [&](const QRectF &r) {
@@ -453,14 +587,14 @@ void MapView::drawLabels(QPainter *p, const MapData &map) const
 
     // Le véhicule et la destination réservent leur place : aucune étiquette
     // ne vient les masquer.
-    if (nav->hasPosition()) {
-        const QPointF v = tw.map(QPointF(m_vx, m_vy));
-        taken.append(QRectF(v - QPointF(26, 26), QSizeF(52, 52)));
+    QPointF v, d;
+    if (nav->hasPosition() && onScreen(cam, QPointF(m_vx, m_vy), &v)) {
+        // En vue inclinée, le véhicule est une image bien plus grande que la flèche.
+        taken.append(m_tilt > 0.55 ? QRectF(v - QPointF(80, 90), QSizeF(160, 130))
+                                   : QRectF(v - QPointF(26, 26), QSizeF(52, 52)));
     }
-    if (nav->state() != QLatin1String("idle")) {
-        const QPointF d = tw.map(nav->destinationPos());
+    if (nav->state() != QLatin1String("idle") && onScreen(cam, nav->destinationPos(), &d))
         taken.append(QRectF(d - QPointF(18, 46), QSizeF(36, 50)));
-    }
 
     // ---- noms de route : un écusson par route nommée, sur son plus long
     // tronçon visible.
@@ -474,7 +608,9 @@ void MapView::drawLabels(QPainter *p, const MapData &map) const
         if (road.name.isEmpty())
             continue;
         for (int s = 0; s + 1 < road.pts.size(); s++) {
-            const QPointF a = tw.map(road.pts[s]), b = tw.map(road.pts[s + 1]);
+            QPointF a, b;
+            if (!onScreen(cam, road.pts[s], &a) || !onScreen(cam, road.pts[s + 1], &b))
+                continue;
             const QPointF m = (a + b) / 2;
             if (!screen.adjusted(40, 40, -40, -40).contains(m))
                 continue;
@@ -526,8 +662,13 @@ void MapView::drawLabels(QPainter *p, const MapData &map) const
         const bool forced = pl.id == m_selected || pl.id == nav->destinationId();
         if (!forced && m_zoom < placeMinZoom(pl.category))
             continue;
-        const QPointF s = tw.map(pl.pos);
-        if (!screen.contains(s))
+        QPointF s;
+        double depth = 0;
+        if (!onScreen(cam, pl.pos, &s, &depth) || !screen.contains(s))
+            continue;
+        // Au loin, en perspective, les lieux s'entassent sous l'horizon : on
+        // ne garde que ceux que l'on a une raison de chercher.
+        if (cam.tilted && !forced && depth > cam.dist * (1 + 5 * m_tilt))
             continue;
 
         if (pl.category == QLatin1String("village")) {
@@ -571,7 +712,7 @@ void MapView::drawLabels(QPainter *p, const MapData &map) const
 void MapView::drawMarkers(QPainter *p) const
 {
     const Navigation *nav = Navigation::instance();
-    const QTransform tw = world();
+    const Camera cam = camera();
     const QString state = nav->state();
     if (state == QLatin1String("idle"))
         return;
@@ -580,10 +721,12 @@ void MapView::drawMarkers(QPainter *p) const
     if (state == QLatin1String("guiding")) {
         const QVariantMap next = nav->nextStep();
         if (!next.isEmpty()) {
-            const QPointF m = tw.map(QPointF(next.value("x").toDouble(), next.value("y").toDouble()));
-            p->setPen(QPen(kRouteCasing, 3));
-            p->setBrush(Qt::white);
-            p->drawEllipse(m, 6, 6);
+            QPointF m;
+            if (onScreen(cam, QPointF(next.value("x").toDouble(), next.value("y").toDouble()), &m)) {
+                p->setPen(QPen(kRouteCasing, 3));
+                p->setBrush(Qt::white);
+                p->drawEllipse(m, 6, 6);
+            }
         }
     }
 
@@ -591,7 +734,9 @@ void MapView::drawMarkers(QPainter *p) const
     if (!nav->originId().isEmpty()) {
         const int i = nav->map().placeIndex(nav->originId());
         if (i >= 0) {
-            const QPointF o = tw.map(nav->map().places()[i].pos);
+            QPointF o;
+            if (!onScreen(cam, nav->map().places()[i].pos, &o))
+                return;
             p->setPen(QPen(QColor("#1e293b"), 3));
             p->setBrush(Qt::white);
             p->drawEllipse(o, 9, 9);
@@ -602,7 +747,9 @@ void MapView::drawMarkers(QPainter *p) const
     }
 
     // Destination : l'épingle, pointe sur le lieu.
-    const QPointF d = tw.map(nav->destinationPos());
+    QPointF d;
+    if (!onScreen(cam, nav->destinationPos(), &d))
+        return;
     QPainterPath pin;
     pin.moveTo(d);
     pin.cubicTo(d + QPointF(-4, -10), d + QPointF(-15, -18), d + QPointF(-15, -30));
@@ -658,5 +805,406 @@ void MapView::drawVehicle(QPainter *p) const
     arrow << QPointF(0, -8) << QPointF(6.5, 6.5) << QPointF(0, 3) << QPointF(-6.5, 6.5);
     p->setBrush(st == QLatin1String("searching") || st == QLatin1String("lost") ? QColor("#d5deec") : QColor(Qt::white));
     p->drawPolygon(arrow);
+    p->restore();
+}
+
+// ==================================================================== vue 3D ==
+
+// Un contour ou un tracé de la carte, ramené au sol visible et projeté à
+// l'écran. Ce qui passe derrière la limite du champ est coupé : un polygone
+// fermé le reste (Sutherland–Hodgman), un tracé ouvert peut donner plusieurs
+// morceaux.
+QVector<QPolygonF> MapView::groundPieces(const Camera &cam, const QPolygonF &poly, bool closed) const
+{
+    QVector<QPolygonF> out;
+    const int n = poly.size();
+    if (n < 2)
+        return out;
+    QVector<QPointF> uv(n);
+    for (int i = 0; i < n; i++) {
+        const QPointF g = cam.flat.map(poly[i]);
+        uv[i] = QPointF(g.x(), -g.y());
+    }
+    auto screen = [&](const QPointF &q) {
+        const double z = q.y() * cam.cosE + cam.dist;
+        return QPointF(cam.cx + cam.focal * q.x() / z, cam.cy - cam.focal * q.y() * cam.sinE / z);
+    };
+    auto cross = [&](const QPointF &a, const QPointF &b) {
+        const double t = (cam.vMin - a.y()) / (b.y() - a.y());
+        return QPointF(a.x() + (b.x() - a.x()) * t, cam.vMin);
+    };
+    QPolygonF cur;
+    const int edges = closed ? n : n - 1;
+    if (closed) {
+        for (int i = 0; i < edges; i++) {
+            const QPointF &a = uv[i], &b = uv[(i + 1) % n];
+            const bool ia = a.y() >= cam.vMin, ib = b.y() >= cam.vMin;
+            if (ia)
+                cur << screen(a);
+            if (ia != ib)
+                cur << screen(cross(a, b));
+        }
+        if (cur.size() >= 3)
+            out.append(cur);
+        return out;
+    }
+    for (int i = 0; i < edges; i++) {
+        const QPointF &a = uv[i], &b = uv[i + 1];
+        const bool ia = a.y() >= cam.vMin, ib = b.y() >= cam.vMin;
+        if (ia && cur.isEmpty())
+            cur << screen(a);
+        if (ia && ib) {
+            cur << screen(b);
+        } else if (ia && !ib) {
+            cur << screen(cross(a, b));
+            out.append(cur);
+            cur.clear();
+        } else if (!ia && ib) {
+            cur << screen(cross(a, b)) << screen(b);
+        }
+    }
+    if (cur.size() >= 2)
+        out.append(cur);
+    return out;
+}
+
+// Le contour d'une route à sa largeur réelle, en mètres, dans le repère de
+// la carte. Il ne dépend ni du zoom ni de la caméra : calculé une fois.
+const QVector<QPolygonF> &MapView::roadOutline(const MapData &map, int road, double widthMeters) const
+{
+    const quint64 key = (quint64(road) << 16) | quint64(qRound(widthMeters * 10));
+    auto it = m_outlines.find(key);
+    if (it != m_outlines.end())
+        return *it;
+    QPainterPathStroker stroker;
+    stroker.setWidth(widthMeters);
+    stroker.setCapStyle(Qt::RoundCap);
+    stroker.setJoinStyle(Qt::RoundJoin);
+    stroker.setCurveThreshold(0.6);
+    const QPainterPath outline = stroker.createStroke(pathOf(map.roads()[road].pts));
+    QVector<QPolygonF> polys;
+    for (const QPolygonF &poly : outline.toSubpathPolygons())
+        polys.append(poly);
+    return *m_outlines.insert(key, polys);
+}
+
+void MapView::fillGround(QPainter *p, const Camera &cam, const QVector<QPolygonF> &outline, const QColor &color) const
+{
+    // Les sous-contours d'un même trait se chevauchent (jonctions, boucles) :
+    // on les réunit dans un seul chemin rempli « non nul », sinon les
+    // recouvrements feraient des trous.
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    for (const QPolygonF &poly : outline)
+        for (const QPolygonF &piece : groundPieces(cam, poly, true))
+            path.addPolygon(piece), path.closeSubpath();
+    if (path.isEmpty())
+        return;
+    p->setPen(Qt::NoPen);
+    p->setBrush(color);
+    p->drawPath(path);
+}
+
+void MapView::drawGround3d(QPainter *p, const MapData &map, const Camera &cam, const QRectF &visible) const
+{
+    p->setPen(Qt::NoPen);
+    for (const MapArea &a : map.areas()) {
+        if (!a.poly.boundingRect().intersects(visible))
+            continue;
+        p->setBrush(areaColor(a.kind));
+        for (const QPolygonF &piece : groundPieces(cam, a.poly, true))
+            p->drawPolygon(piece);
+    }
+    if (!map.zone().isEmpty()) {
+        p->setBrush(kZoneFill);
+        p->setPen(linePen(kZoneLine, 1.6, Qt::DashLine));
+        for (const QPolygonF &piece : groundPieces(cam, map.zone(), true))
+            p->drawPolygon(piece);
+    }
+    p->setPen(Qt::NoPen);
+    p->setBrush(kWater);
+    for (const QPolygonF &w : map.waterAreas())
+        for (const QPolygonF &piece : groundPieces(cam, w, true))
+            p->drawPolygon(piece);
+    p->setBrush(Qt::NoBrush);
+    p->setPen(linePen(kWater.lighter(140), 1.6));
+    for (const QPolygonF &w : map.waterLines())
+        for (const QPolygonF &piece : groundPieces(cam, w, false))
+            p->drawPolyline(piece);
+
+    // Les routes : des surfaces au sol, larges de leur largeur réelle.
+    // Bordures d'abord, remplissages ensuite, par ordre d'importance.
+    QVector<int> order;
+    for (int i = 0; i < map.roads().size(); i++)
+        if (map.roads()[i].bounds.intersects(visible))
+            order.append(i);
+    std::sort(order.begin(), order.end(),
+              [&](int a, int b) { return map.roads()[a].rank < map.roads()[b].rank; });
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i : order) {
+            const MapRoad &road = map.roads()[i];
+            const RoadStyle st = roadStyle(road.cls);
+            const bool minor = st.dashed || road.privateAccess;
+            if (pass == 0) {
+                if (st.casing.isValid() && !minor)
+                    fillGround(p, cam, roadOutline(map, i, st.meters * 1.22 + 0.6), st.casing);
+            } else {
+                // Pistes et voies privées : plus étroites et plus discrètes
+                // (les tirets de la carte à plat ne se projettent pas bien).
+                QColor fill = st.fill;
+                if (minor)
+                    fill.setAlpha(150);
+                fillGround(p, cam, roadOutline(map, i, minor ? st.meters * 0.7 : st.meters), fill);
+            }
+        }
+    }
+}
+
+void MapView::drawRoutes3d(QPainter *p, const Camera &cam) const
+{
+    const Navigation *nav = Navigation::instance();
+    const QVector<Route> &routes = nav->routeObjects();
+    if (routes.isEmpty() || nav->state() == QLatin1String("idle"))
+        return;
+    // L'itinéraire est un ruban posé sur la route. Sa largeur suit le zoom
+    // (comme à plat) mais reste dans la chaussée.
+    const double w = qBound(3.0, qBound(6.0, 11 * m_zoom + 3, 22.0) / m_zoom, 9.0);
+    auto ribbon = [&](const QPolygonF &pts, double width, const QColor &color) {
+        if (pts.size() < 2)
+            return;
+        QPainterPathStroker stroker;
+        stroker.setWidth(width);
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        stroker.setCurveThreshold(0.6);
+        QVector<QPolygonF> polys;
+        for (const QPolygonF &poly : stroker.createStroke(pathOf(pts)).toSubpathPolygons())
+            polys.append(poly);
+        fillGround(p, cam, polys, color);
+    };
+
+    for (int i = 0; i < routes.size(); i++) {
+        if (i == nav->selectedRoute())
+            continue;
+        ribbon(routes[i].pts, w + 1.2, kRouteAltCasing);
+        ribbon(routes[i].pts, w, kRouteAlt);
+    }
+    const Route &r = routes[nav->selectedRoute()];
+    const bool guiding = nav->state() == QLatin1String("guiding") || nav->state() == QLatin1String("arrived");
+    const double along = guiding ? nav->alongRoute() : 0;
+    QPolygonF done, todo;
+    int seg = 0;
+    const QPointF cut = MapData::pointAt(r, along, nullptr, &seg);
+    for (int i = 0; i <= seg; i++)
+        done << r.pts[i];
+    done << cut;
+    todo << cut;
+    for (int i = seg + 1; i < r.pts.size(); i++)
+        todo << r.pts[i];
+    if (guiding && along > 1)
+        ribbon(done, w * 0.8, kRouteDone);
+    QColor glow = kRouteFill;
+    glow.setAlpha(45);
+    ribbon(todo, w + 3.5, glow);
+    ribbon(todo, w + 1.2, kRouteCasing);
+    ribbon(todo, w, kRouteFill);
+}
+
+void MapView::drawSky(QPainter *p, const Camera &cam) const
+{
+    // Le ciel au-dessus de l'horizon, et sous lui une brume qui efface le
+    // lointain : sans elle, tout ce que la carte contient jusqu'à 6 km
+    // s'écraserait en une bande illisible.
+    const double h = cam.horizon;
+    if (h < -200)
+        return;
+    p->setPen(Qt::NoPen);
+    if (h > 0) {
+        QLinearGradient sky(0, 0, 0, h);
+        sky.setColorAt(0, kSkyTop);
+        sky.setColorAt(1, kSkyHorizon);
+        p->fillRect(QRectF(0, 0, width(), h + 1), sky);
+    }
+    const double band = height() * 0.20;
+    QLinearGradient fog(0, h, 0, h + band);
+    QColor clear = kSkyHorizon;
+    clear.setAlpha(0);
+    fog.setColorAt(0, kSkyHorizon);
+    fog.setColorAt(0.25, mix(kSkyHorizon, clear, 0.35));
+    fog.setColorAt(1, clear);
+    p->fillRect(QRectF(0, qMax(0.0, h), width(), band + qMin(0.0, h)), fog);
+}
+
+void MapView::drawBuildings3d(QPainter *p, const MapData &map, const Camera &cam, const QRectF &visible) const
+{
+    if (m_zoom < 0.18)
+        return;
+    const QVector<QPolygonF> &buildings = map.buildings();
+    const QVector<double> &heights = map.buildingHeights();
+
+    // Algorithme du peintre : du plus loin au plus proche, chaque bâtiment
+    // recouvre ceux qui sont derrière lui. La profondeur d'un bâtiment est
+    // celle de son point le plus éloigné : un long hangar vu de biais passe
+    // ainsi derrière le petit bâtiment posé devant lui.
+    struct Item { int index; double depth; };
+    QVector<Item> order;
+    const double farLimit = cam.dist * 9;
+    for (int i = 0; i < buildings.size(); i++) {
+        const QPolygonF &b = buildings[i];
+        if (b.size() < 3 || !b.boundingRect().intersects(visible))
+            continue;
+        double nearest = 1e18, farthest = -1e18;
+        bool ok = true;
+        for (const QPointF &pt : b) {
+            QPointF s;
+            double z = 0;
+            ok = ok && cam.project(pt, 0, &s, &z);
+            nearest = qMin(nearest, z);
+            farthest = qMax(farthest, z);
+        }
+        // Un bâtiment qui passe derrière l'objectif n'est pas dessiné du tout :
+        // à moitié projeté, il balafrerait l'écran.
+        if (!ok || nearest > farLimit)
+            continue;
+        order.append({ i, farthest });
+    }
+    std::sort(order.begin(), order.end(), [](const Item &a, const Item &b) { return a.depth > b.depth; });
+
+    // Les volumes poussent avec l'inclinaison : à plat ils n'ont pas de hauteur.
+    const double grow = m_tilt;
+    const QPen edge(QColor(96, 140, 220, 46), 1);
+    for (const Item &item : order) {
+        const QPolygonF &b = buildings[item.index];
+        const double h = heights.value(item.index, 6) * grow;
+        const int n = b.isClosed() ? b.size() - 1 : b.size();
+
+        QVector<QPointF> base(n), top(n);
+        QVector<double> depth(n);
+        for (int i = 0; i < n; i++) {
+            cam.project(b[i], 0, &base[i], &depth[i]);
+            cam.project(b[i], h, &top[i]);
+        }
+
+        // Les murs, du plus loin au plus proche eux aussi.
+        QVector<int> walls(n);
+        for (int i = 0; i < n; i++)
+            walls[i] = i;
+        std::sort(walls.begin(), walls.end(), [&](int a, int c) {
+            return depth[a] + depth[(a + 1) % n] > depth[c] + depth[(c + 1) % n];
+        });
+        p->setPen(edge);
+        for (int i : walls) {
+            const int j = (i + 1) % n;
+            // Éclairage sans lumière : la teinte d'un mur dépend de son
+            // orientation sur la carte. Deux murs voisins se distinguent, et
+            // un même mur garde sa teinte quand la caméra tourne.
+            const QPointF dir = b[j] - b[i];
+            const double shade = 0.5 + 0.5 * std::sin(std::atan2(dir.y(), dir.x()) * 2 + 0.6);
+            QColor wall = mix(kWallDark, kWallLight, shade);
+            wall.setAlpha(235);
+            p->setBrush(wall);
+            QPolygonF quad;
+            quad << base[i] << base[j] << top[j] << top[i];
+            p->drawPolygon(quad);
+        }
+        QColor roof = kRoof;
+        roof.setAlpha(240);
+        p->setBrush(roof);
+        p->drawPolygon(QPolygonF(top));
+    }
+}
+
+const QImage &MapView::vehicleSprite(int index, bool grey) const
+{
+    const int key = index * 2 + (grey ? 1 : 0);
+    auto it = m_sprites.find(key);
+    if (it != m_sprites.end())
+        return *it;
+    QImage img(QStringLiteral(":/AgoojiyeHMI/assets/images/navette/navette-%1.png")
+                   .arg(index * kSpriteStep, 3, 10, QLatin1Char('0')));
+    img = img.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (grey && !img.isNull()) {
+        // Position perdue : le véhicule devient un fantôme gris, là où on l'a
+        // vu pour la dernière fois.
+        QImage g = img.convertToFormat(QImage::Format_ARGB32);
+        for (int y = 0; y < g.height(); y++) {
+            QRgb *line = reinterpret_cast<QRgb *>(g.scanLine(y));
+            for (int x = 0; x < g.width(); x++) {
+                const int v = qGray(line[x]);
+                line[x] = qRgba(v, v, v, qAlpha(line[x]) * 3 / 5);
+            }
+        }
+        img = g.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    }
+    return *m_sprites.insert(key, img);
+}
+
+void MapView::drawVehicle3d(QPainter *p, const Camera &cam, double opacity) const
+{
+    const Navigation *nav = Navigation::instance();
+    if (!nav->hasPosition())
+        return;
+    const QPointF pos(m_vx, m_vy);
+    QPointF c;
+    double depth = 0;
+    if (!cam.project(pos, 0, &c, &depth))
+        return;
+    const QString st = nav->positionState();
+    const bool ghost = st == QLatin1String("lost") || st == QLatin1String("searching");
+
+    // Taille à l'écran : celle que donne la perspective, grossie — un
+    // véhicule à l'échelle exacte ferait quelques pixels dès qu'on recule —
+    // et bornée pour rester lisible de loin sans envahir l'écran de près.
+    const double scale = cam.focal / depth;                 // pixels par mètre, à cette distance
+    const double lengthPx = qBound(110.0, kVehicleLength * scale * 2.6, 260.0);
+    const double metre = lengthPx / kVehicleLength;         // pixels par mètre du véhicule dessiné
+
+    p->save();
+    p->setOpacity(opacity);
+
+    // Au sol, sous le véhicule : son ombre, et l'état de la position — un
+    // anneau bleu quand le GPS répond, orange en tirets quand elle est estimée.
+    const double h = qDegreesToRadians(m_vh);
+    const QPointF fwd(std::sin(h), std::cos(h)), side(std::cos(h), -std::sin(h));
+    auto ground = [&](double along, double across) {
+        // Autour du véhicule, l'ombre est tracée à l'échelle du véhicule
+        // dessiné (et non de la carte), aplatie comme le sol l'est à l'écran.
+        const QPointF m = fwd * along + side * across;
+        const QPointF g = cam.flat.map(pos + m) - cam.flat.map(pos);
+        return c + QPointF(g.x() * metre, g.y() * metre * cam.sinE);
+    };
+    if (!ghost) {
+        const QColor ring = st == QLatin1String("estimated") ? kEstimated : kVehicle;
+        QPolygonF circle;
+        for (int a = 0; a < 360; a += 12)
+            circle << ground(std::cos(qDegreesToRadians(double(a))) * 4.6, std::sin(qDegreesToRadians(double(a))) * 4.6);
+        QColor fill = ring;
+        fill.setAlpha(34);
+        p->setBrush(fill);
+        p->setPen(st == QLatin1String("estimated") ? QPen(ring, 2, Qt::DashLine)
+                                                   : QPen(QColor(ring.red(), ring.green(), ring.blue(), 150), 1.5));
+        p->drawPolygon(circle);
+    }
+    QPolygonF shadow;
+    const double hl = kVehicleLength / 2 + 0.2, hw = kVehicleWidth / 2 + 0.2;
+    shadow << ground(hl, hw) << ground(hl, -hw) << ground(-hl, -hw) << ground(-hl, hw);
+    p->setPen(Qt::NoPen);
+    p->setBrush(QColor(0, 0, 0, 120));
+    p->drawPolygon(shadow);
+
+    // L'image du véhicule : celle dont le cap, vu de la caméra, est le plus
+    // proche du sien.
+    double rel = std::fmod(m_vh - m_bearing, 360.0);
+    if (rel < 0)
+        rel += 360;
+    const int count = 360 / kSpriteStep;
+    const int index = int(std::round(rel / kSpriteStep)) % count;
+    const QImage &img = vehicleSprite(index, ghost);
+    if (!img.isNull()) {
+        const double size = lengthPx / kSpriteLength;       // côté de l'image à l'écran
+        const QRectF target(c.x() - size / 2, c.y() - size * kSpriteGroundY, size, size);
+        p->setRenderHint(QPainter::SmoothPixmapTransform, true);
+        p->drawImage(target, img);
+    }
     p->restore();
 }
