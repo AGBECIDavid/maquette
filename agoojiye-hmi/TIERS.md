@@ -29,6 +29,10 @@ avec la licence du projet.
 | **speech-dispatcher** (`spd-say`) | voix de repli | LGPL / GPL | programme séparé, lancé comme tel |
 | **gpsd** | position (branchement prévu) | BSD 2 clauses | — |
 
+**Qt Quick 3D n'est pas dans cette liste, et ce n'est pas un oubli** : ce
+module n'existe que sous GPL v3 ou licence commerciale. C'est une des raisons
+pour lesquelles la carte 3D est dessinée sans lui (CARTE-3D.md).
+
 ## Téléchargé par `voice.sh install`, jamais versionné
 
 | Composant | Version épinglée | Licence | Remarque |

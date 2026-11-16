@@ -7,8 +7,9 @@ rendu soit identique sur une cible embarquée en rendu logiciel.
 Ce fichier suffit pour démarrer. Pour le reste :
 [DOCUMENTATION.md](DOCUMENTATION.md) (technologies, architecture, exécution,
 cible matérielle), [BACKEND.md](BACKEND.md) (brancher le vrai véhicule),
-[AUDIT.md](AUDIT.md) (audit de sécurité et de qualité, ce qui reste à faire)
-et [TIERS.md](TIERS.md) (composants tiers et licences).
+[AUDIT.md](AUDIT.md) (audit de sécurité et de qualité, ce qui reste à faire),
+[TIERS.md](TIERS.md) (composants tiers et licences) et
+[CARTE-3D.md](CARTE-3D.md) (carte 3D : les deux options, celle retenue, pourquoi).
 
 `AGOOJIYE-HMI-Documentation.pdf` est la même documentation mise en page, pour
 la lire hors ligne ou l'imprimer. Elle est **figée à la révision indiquée sur

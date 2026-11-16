@@ -290,6 +290,7 @@ agoojiye-hmi/
 ├── tests/                  tests unitaires Qt Test (moteur de carte)
 ├── AUDIT.md                audit technique et de sécurité, état des corrections
 ├── TIERS.md                composants tiers et leurs licences
+├── CARTE-3D.md             décision d'architecture de la carte 3D
 ├── qml/
 │   ├── Main.qml            coque : barres, écrans, couches
 │   ├── Theme.qml           couleurs et polices, singleton
@@ -467,6 +468,12 @@ destination en cours.
 
 Détails, mise à jour de la carte, branchement du GPS : [BACKEND.md](BACKEND.md),
 §« La carte et le GPS ».
+
+**Vue 3D (à venir).** Un bouton 2D / 3D basculera vers une vue en
+perspective, bâtiments en volume, avec le véhicule lui-même à la place de la
+flèche. Elle sera dessinée sans GPU, comme le reste : la vraie 3D (Qt
+Quick 3D) exige un GPU et une licence GPL ou commerciale. Les deux options,
+le choix et ses raisons : [CARTE-3D.md](CARTE-3D.md).
 
 ### 6.4 Les alertes et la qualité des signaux
 
