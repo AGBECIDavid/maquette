@@ -86,7 +86,10 @@ QT_QPA_PLATFORM=offscreen HMI_SCREENSHOT_DIR="$SHOTS" \
 # serveur audio (PulseAudio/PipeWire) pour Qt Multimedia, et la ligne
 # d'information que Qt Multimedia ≥ 6.5 écrit au démarrage quand il passe par
 # FFmpeg (le Qt 6.10 de Debian/Kali le fait ; le Qt 6.4 d'Ubuntu 24.04 non).
-NOISE='XDG_RUNTIME_DIR|text-to-speech plug-ins|pa_context_connect|qt\.multimedia\.ffmpeg: Using Qt multimedia with FFmpeg'
+# Enfin, FFmpeg cherche le décodage vidéo matériel NVIDIA (VDPAU) au
+# démarrage : sur une machine où le pilote NVIDIA est incomplet, il écrit
+# « Failed to open VDPAU backend » — rien à voir avec notre code.
+NOISE='XDG_RUNTIME_DIR|text-to-speech plug-ins|pa_context_connect|qt\.multimedia\.ffmpeg: Using Qt multimedia with FFmpeg|Failed to open VDPAU backend'
 if grep -Ev "$NOISE" "$LOG" | grep -q '[^[:space:]]'; then
     echo "Avertissements pendant le parcours :" >&2
     grep -Ev "$NOISE" "$LOG" >&2
