@@ -93,7 +93,8 @@ signals:
 private:
     // ---- capture ------------------------------------------------------------
     void startCapture();
-    void stopCapture();
+    void stopCapture(bool now = false);
+    void shutdown();
     void onAudio();
     void onDevicesChanged();
 

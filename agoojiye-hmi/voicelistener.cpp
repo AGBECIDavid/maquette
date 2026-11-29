@@ -1,6 +1,7 @@
 #include "voicelistener.h"
 #include "localurl.h"
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QHttpMultiPart>
 #include <QJsonDocument>
@@ -72,13 +73,32 @@ VoiceListener::VoiceListener(QObject *parent)
     connect(m_devices, &QMediaDevices::audioInputsChanged, this, &VoiceListener::onDevicesChanged);
 #endif
     QTimer::singleShot(0, this, &VoiceListener::startCapture);
+
+    // Fermer le micro tant que l'application est encore entière : attendre la
+    // démolition de l'interface, c'est laisser le fil audio de Qt livrer des
+    // données à un objet à moitié détruit (plantage ou blocage à la sortie,
+    // vus avec Qt 6.10 et un vrai micro).
+    if (QCoreApplication::instance())
+        connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                this, &VoiceListener::shutdown);
 }
 
 VoiceListener::~VoiceListener()
 {
+    shutdown();
+}
+
+void VoiceListener::shutdown()
+{
     // L'interface est en cours de démolition : ne plus lui écrire.
     blockSignals(true);
-    stopCapture();
+    if (m_retry)
+        m_retry->stop();
+#ifdef AGOOJIYE_HAS_MIC
+    if (m_devices)
+        disconnect(m_devices, nullptr, this, nullptr);
+#endif
+    stopCapture(true);
 }
 
 bool VoiceListener::micCompiled() const
@@ -222,13 +242,23 @@ void VoiceListener::onDevicesChanged()
 #endif
 }
 
-void VoiceListener::stopCapture()
+void VoiceListener::stopCapture(bool now)
 {
 #ifdef AGOOJIYE_HAS_MIC
     if (!m_source)
         return;
+    // Couper les fils d'abord : plus aucune donnée ni changement d'état ne
+    // nous parvient de cette source, même déjà en file d'attente.
+    disconnect(m_source, nullptr, this, nullptr);
+    if (m_io)
+        disconnect(m_io, nullptr, this, nullptr);
     m_source->stop();
-    m_source->deleteLater();
+    // À la fermeture, il n'y aura plus de boucle d'événements pour un
+    // deleteLater : on libère tout de suite.
+    if (now)
+        delete m_source;
+    else
+        m_source->deleteLater();
     m_source = nullptr;
     m_io = nullptr;
     m_deviceId.clear();
@@ -242,6 +272,8 @@ void VoiceListener::stopCapture()
 void VoiceListener::onAudio()
 {
 #ifdef AGOOJIYE_HAS_MIC
+    if (!m_io)
+        return;
     const QByteArray raw = m_io->readAll();
     const int bps = m_format.bytesPerSample();
     const int ch = std::max(1, m_format.channelCount());
