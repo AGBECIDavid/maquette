@@ -48,7 +48,12 @@ Item {
     readonly property var checks:
         stage === "hv" ? VehicleData.hvChain
       : stage === "defaut" ? VehicleData.hvChain
-      : VehicleData.startupChecks
+      : VehicleData.bootChecks
+
+    // Tous les contrôles de bord sont-ils passés ? Sinon « Système prêt »
+    // serait un mensonge : on dit ce qui manque, en jaune.
+    readonly property bool allPassed: VehicleData.bootChecks.every(function (e) { return root.checkPassed(e) })
+    readonly property bool readyWithGaps: checksDone && !allPassed
 
     readonly property bool checksVisible: checkIndex >= 0 && !assistantVisible
 
@@ -325,10 +330,10 @@ Item {
                 Behavior on width { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
                 Icon {
                     anchors.centerIn: parent
-                    name: root.stage === "defaut" ? "ph-warning-diamond" : "ph-check-circle"
+                    name: root.stage === "defaut" ? "ph-warning-diamond" : root.readyWithGaps ? "ph-warning" : "ph-check-circle"
                     fill: true
                     size: 20
-                    color: root.stage === "defaut" ? Theme.red : Theme.green
+                    color: root.stage === "defaut" ? Theme.red : root.readyWithGaps ? Theme.yellow : Theme.green
                     opacity: (root.checksDone || root.stage === "defaut") ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: 300 } }
                 }
@@ -336,12 +341,14 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.stage === "defaut" ? "Démarrage refusé"
+                    : root.readyWithGaps ? (VehicleData.linked ? "Contrôles incomplets" : "Véhicule non connecté")
                     : root.checksDone ? "Système prêt"
                     : root.currentCheck
                 font.family: Theme.fontFamily
                 font.pixelSize: 18
                 font.weight: (root.checksDone || root.stage === "defaut") ? Font.DemiBold : Font.Normal
                 color: root.stage === "defaut" ? Theme.red
+                     : root.readyWithGaps ? Theme.yellow
                      : root.checksDone ? Theme.green
                      : Theme.textSecondary
             }
@@ -467,7 +474,12 @@ Item {
         id: bootIntro
         ScriptAction { script: root.brandVisible = true }
         PauseAnimation { duration: 550 }
-        ScriptAction { script: root.beginStage("hv") }
+        // Sans véhicule relié, la chaîne haute tension n'a rien répondu : la
+        // montrer verte serait inventer un contrôle. On passe aux contrôles de
+        // bord, qui disent eux-mêmes « Connexion véhicule » en rouge.
+        ScriptAction {
+            script: VehicleData.linked ? root.beginStage("hv") : bootRest.start()
+        }
     }
 
     // 2a. Chaîne saine : le véhicule approche pendant les contrôles de bord.

@@ -14,6 +14,32 @@ constexpr auto kLanguage = "fr";
 // Débit, dans l'échelle de spd-say (-100 à 100). Équivaut au -0.15 réglé sur
 // Qt TextToSpeech : un peu posé, ton d'accueil.
 constexpr auto kRate = "-15";
+
+// Vide la file du démon de synthèse (`spd-say -C`).
+//
+// Jamais avec la sortie de l'application : un `spd-say` lancé en détaché
+// hérite sinon de ses descripteurs, et s'il reste bloqué (démon qui ne répond
+// pas), il garde ouverte la sortie que lit le programme qui nous a lancés —
+// qui attend alors indéfiniment. Et jamais sans limite de temps : `wait` borne
+// l'attente, l'interface ne doit pas geler pour une voix.
+void cancelSpeech(const QString &spdSay, bool wait)
+{
+    QProcess p;
+    p.setProgram(spdSay);
+    p.setArguments({ QStringLiteral("-C") });
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    if (!wait) {
+        p.startDetached();
+        return;
+    }
+    p.start();
+    if (!p.waitForFinished(500)) {
+        p.kill();
+        p.waitForFinished(200);
+    }
+}
 }
 
 VoiceAnnouncer::VoiceAnnouncer(QObject *parent)
@@ -72,7 +98,7 @@ VoiceAnnouncer::~VoiceAnnouncer()
     if (m_spd && m_spd->state() != QProcess::NotRunning) {
         m_spd->kill();
         m_spd->waitForFinished(300);
-        QProcess::startDetached(m_spdSay, { "-C" });
+        cancelSpeech(m_spdSay, false);
     }
 }
 
@@ -126,7 +152,7 @@ void VoiceAnnouncer::stop()
     if (m_spd && m_spd->state() != QProcess::NotRunning) {
         m_spd->kill();
         // Tuer le client ne vide pas la file du démon : il faut l'annuler.
-        QProcess::startDetached(m_spdSay, { "-C" });
+        cancelSpeech(m_spdSay, false);
     }
 }
 
@@ -151,7 +177,7 @@ void VoiceAnnouncer::interrupt(const QString &text)
     // qu'elle soit faite : lancée en parallèle, elle pourrait couper l'alerte
     // elle-même. La phrase suivante — l'alerte — part quand le client tué
     // rend la main (voir `finished`).
-    QProcess::execute(m_spdSay, { "-C" });
+    cancelSpeech(m_spdSay, true);
     m_spd->kill();
 }
 

@@ -21,10 +21,10 @@ Item {
     ]
     readonly property var aboutRows: [
         { k: "Nom du système", v: VehicleData.vehicleName + " V1" },
-        { k: "Version logicielle", v: VehicleData.softwareVersion },
-        { k: "Version UI", v: VehicleData.uiVersion },
-        { k: "ID du véhicule (VIN)", v: VehicleData.vin },
-        { k: "Espace de stockage", v: VehicleData.storageUsed }
+        { k: "Version logicielle véhicule", v: VehicleData.show(VehicleData.softwareVersion) },
+        { k: "Version de l'interface", v: agoojiyeVersion },
+        { k: "ID du véhicule (VIN)", v: VehicleData.show(VehicleData.vin) },
+        { k: "Espace de stockage", v: agoojiyeStorage }
     ]
 
     Row {
@@ -294,10 +294,13 @@ Item {
                         width: parent.width
                         options: ["ECO", "NORMAL", "SPORT"]
                         accentColor: Theme.green
+                        // Sans véhicule relié, le choix n'irait nulle part.
+                        enabled: VehicleData.linked
+                        opacity: enabled ? 1 : 0.35
                         currentIndex: Math.max(0, ["ECO", "NORMAL", "SPORT"].indexOf(VehicleData.driveMode))
                         onSelected: (i) => VehicleData.driveMode = ["ECO", "NORMAL", "SPORT"][i]
                     }
-                    SettingRow { width: parent.width; iconName: "ph-gauge"; accentColor: Theme.green; label: "Limite de vitesse"; value: VehicleData.speedLimit + " km/h"; chevron: "ph-caret-down" }
+                    SettingRow { width: parent.width; iconName: "ph-gauge"; accentColor: Theme.green; label: "Limite de vitesse"; value: VehicleData.linked ? VehicleData.speedLimit + " km/h" : VehicleData.noValue; chevron: "ph-caret-down" }
                     SettingRow { width: parent.width; iconName: "ph-tire"; accentColor: Theme.orange; label: "Unité de pression"; value: AppState.pressureUnit; chevron: "ph-caret-down" }
                 }
                 Column {
@@ -318,7 +321,7 @@ Item {
                         label: "Rétroviseurs rabattables"; sub: "Au verrouillage"
                         ToggleSwitch { checked: AppState.foldingMirrors; accentColor: Theme.purple; anchors.verticalCenter: parent.verticalCenter; onToggled: AppState.foldingMirrors = !AppState.foldingMirrors }
                     }
-                    SettingRow { width: parent.width; iconName: "ph-wrench"; accentColor: Theme.green; label: "Entretien"; value: "Dans " + VehicleData.serviceDueIn + " km"; chevron: "ph-caret-right"; onClicked: AppState.go("entretien") }
+                    SettingRow { width: parent.width; iconName: "ph-wrench"; accentColor: Theme.green; label: "Entretien"; value: VehicleData.linked ? "Dans " + VehicleData.serviceDueIn + " km" : VehicleData.noValue; chevron: "ph-caret-right"; onClicked: AppState.go("entretien") }
                 }
             }
 
@@ -365,10 +368,10 @@ Item {
                 Column {
                     width: content.colW
                     spacing: 11
-                    SettingRow { width: parent.width; iconName: "ph-cube"; accentColor: Theme.blue; label: "Stockage"; value: VehicleData.storageUsed; chevron: "ph-caret-right" }
-                    SettingRow { width: parent.width; iconName: "ph-cell-signal-full"; accentColor: Theme.green; label: "Réseau"; value: VehicleData.network }
-                    SettingRow { width: parent.width; iconName: "ph-wifi-high"; accentColor: Theme.blue; label: "Wi-Fi"; value: VehicleData.wifiConnected ? "Connecté" : "Désactivé"; chevron: "ph-caret-right" }
-                    SettingRow { width: parent.width; iconName: "ph-bluetooth"; accentColor: Theme.blue; label: "Bluetooth"; value: VehicleData.bluetoothConnected ? "Connecté" : "Désactivé"; chevron: "ph-caret-right" }
+                    SettingRow { width: parent.width; iconName: "ph-cube"; accentColor: Theme.blue; label: "Stockage"; value: agoojiyeStorage; chevron: "ph-caret-right" }
+                    SettingRow { width: parent.width; iconName: "ph-cell-signal-full"; accentColor: Theme.green; label: "Réseau"; value: VehicleData.demo ? VehicleData.network : "Non suivi" }
+                    SettingRow { width: parent.width; iconName: "ph-wifi-high"; accentColor: Theme.blue; label: "Wi-Fi"; value: !VehicleData.demo ? "Non suivi" : VehicleData.wifiConnected ? "Connecté" : "Désactivé"; chevron: "ph-caret-right" }
+                    SettingRow { width: parent.width; iconName: "ph-bluetooth"; accentColor: Theme.blue; label: "Bluetooth"; value: !VehicleData.demo ? "Non suivi" : VehicleData.bluetoothConnected ? "Connecté" : "Désactivé"; chevron: "ph-caret-right" }
                     Rectangle {
                         width: parent.width; height: 54; radius: 13
                         border.width: 1; border.color: updHover.containsMouse ? Theme.blue : Theme.alpha(Theme.panelBorder, 0.3)

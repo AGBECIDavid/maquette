@@ -245,4 +245,14 @@ Item {
             }
         }
     }
+
+    // Aucune vraie source derrière cet écran pour l'instant : on le dit plutôt
+    // que de montrer des exemples comme s'ils étaient réels.
+    Placeholder {
+        active: !agoojiyeDemo
+        icon: "ph-clock"
+        accent: Theme.blue
+        title: "Bientôt disponible"
+        detail: "Le téléphone n'est pas encore relié à la tablette. Cette fonction arrivera dans une prochaine version."
+    }
 }

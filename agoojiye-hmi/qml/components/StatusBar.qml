@@ -29,7 +29,7 @@ Item {
             spacing: 8
             anchors.verticalCenter: parent.verticalCenter
             Icon { name: "ph-thermometer-simple"; size: 20; color: Theme.textMuted; anchors.verticalCenter: parent.verticalCenter }
-            Text { text: VehicleData.outsideTemp + "°C"; font.family: Theme.fontFamily; font.pixelSize: 19; color: Theme.textPrimary; anchors.verticalCenter: parent.verticalCenter }
+            Text { text: VehicleData.show(VehicleData.outsideTemp) + (VehicleData.linked ? "°C" : ""); font.family: Theme.fontFamily; font.pixelSize: 19; color: Theme.textPrimary; anchors.verticalCenter: parent.verticalCenter }
         }
         Rectangle { width: 1; height: 24; color: Theme.alpha(Theme.textMuted, 0.3); anchors.verticalCenter: parent.verticalCenter }
         Row {
@@ -100,6 +100,7 @@ Item {
             required property var modelData
             readonly property bool lit: VehicleData.turnSignal === modelData.side
                                         || VehicleData.turnSignal === "hazard"
+            visible: VehicleData.linked
             width: 44; height: 44
             anchors.verticalCenter: parent.verticalCenter
             x: root.width / 2 + modelData.dx * (notch.width / 2 + 38) - width / 2
@@ -161,8 +162,8 @@ Item {
         Column {
             anchors.centerIn: parent
             spacing: 0
-            Text { text: VehicleData.driveGear; anchors.horizontalCenter: parent.horizontalCenter; font.family: Theme.fontFamily; font.pixelSize: 21; font.weight: Font.Bold; color: Theme.textPrimary }
-            Text { text: VehicleData.systemReady ? "READY" : "STANDBY"; anchors.horizontalCenter: parent.horizontalCenter; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.4; color: Theme.green }
+            Text { text: VehicleData.show(VehicleData.driveGear); anchors.horizontalCenter: parent.horizontalCenter; font.family: Theme.fontFamily; font.pixelSize: 21; font.weight: Font.Bold; color: Theme.textPrimary }
+            Text { text: !VehicleData.linked ? "NON RELIÉ" : VehicleData.systemReady ? "READY" : "STANDBY"; anchors.horizontalCenter: parent.horizontalCenter; font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold; font.letterSpacing: 1.4; color: VehicleData.linked ? Theme.green : Theme.yellow }
         }
     }
 
@@ -174,6 +175,7 @@ Item {
         spacing: 18
 
         Rectangle {
+            visible: VehicleData.linked
             width: 36; height: 36; radius: 18
             color: "#f4f6fb"
             border.width: 4
@@ -185,6 +187,7 @@ Item {
         // phares dit leur réglage ; les autres n'apparaissent qu'actifs. Bleu
         // pour les feux de route, comme partout.
         Row {
+            visible: VehicleData.linked
             spacing: 5
             anchors.verticalCenter: parent.verticalCenter
             Icon {
@@ -201,10 +204,10 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
-        Icon { visible: VehicleData.fogLights; name: "ph-cloud-fog"; size: 21; color: Theme.green; anchors.verticalCenter: parent.verticalCenter }
-        Icon { visible: VehicleData.wipers !== "off" || VehicleData.washing; name: VehicleData.washing ? "ph-spray-bottle" : "ph-cloud-rain"
+        Icon { visible: VehicleData.linked && VehicleData.fogLights; name: "ph-cloud-fog"; size: 21; color: Theme.green; anchors.verticalCenter: parent.verticalCenter }
+        Icon { visible: VehicleData.linked && (VehicleData.wipers !== "off" || VehicleData.washing); name: VehicleData.washing ? "ph-spray-bottle" : "ph-cloud-rain"
                size: 21; color: Theme.teal; anchors.verticalCenter: parent.verticalCenter }
-        Icon { visible: VehicleData.cabinLight; name: "ph-lightbulb"; size: 20; color: Theme.yellow; anchors.verticalCenter: parent.verticalCenter }
+        Icon { visible: VehicleData.linked && VehicleData.cabinLight; name: "ph-lightbulb"; size: 20; color: Theme.yellow; anchors.verticalCenter: parent.verticalCenter }
         // La charge restante ne doit jamais dépendre de l'écran ouvert.
         Row {
             spacing: 7
@@ -212,24 +215,27 @@ Item {
             Icon {
                 name: VehicleData.charging ? "ph-battery-charging" : "ph-battery-high"
                 fill: true; size: 22
-                color: VehicleData.batteryLevel <= 15 ? Theme.red : Theme.green
+                color: !VehicleData.linked ? Theme.textDim : VehicleData.batteryLevel <= 15 ? Theme.red : Theme.green
                 anchors.verticalCenter: parent.verticalCenter
             }
             Text {
                 text: VehicleData.reading("battery", VehicleData.batteryLevel) + (VehicleData.valid("battery") ? "%" : "")
                 font.family: Theme.fontFamily; font.pixelSize: 17; font.weight: Font.DemiBold
-                color: VehicleData.batteryLevel <= 15 ? Theme.red : Theme.textPrimary
+                color: VehicleData.linked && VehicleData.batteryLevel <= 15 ? Theme.red : Theme.textPrimary
                 anchors.verticalCenter: parent.verticalCenter
             }
         }
-        Icon { name: "ph-bluetooth"; size: 20; color: VehicleData.bluetoothConnected ? Theme.blue : Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+        // Bluetooth, réseau mobile, Wi-Fi : la tablette ne les lit pas encore.
+        // Montrés en démonstration seulement, pour ne pas afficher un faux état.
+        Icon { visible: VehicleData.demo; name: "ph-bluetooth"; size: 20; color: VehicleData.bluetoothConnected ? Theme.blue : Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
         Row {
+            visible: VehicleData.demo
             spacing: 4
             anchors.verticalCenter: parent.verticalCenter
             Text { text: VehicleData.network; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
             Icon { name: "ph-cell-signal-full"; size: 19; color: Theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
         }
-        Icon { name: "ph-wifi-high"; size: 20; color: VehicleData.wifiConnected ? Theme.textSecondary : Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
+        Icon { visible: VehicleData.demo; name: "ph-wifi-high"; size: 20; color: VehicleData.wifiConnected ? Theme.textSecondary : Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
         // Appui-pour-parler. Équivaut à « Salut Agoojiye » : dans le vent d'une
         // navette ouverte, un bouton ne se déclenche jamais tout seul et ne
         // confond pas une conversation de passagers avec un ordre. Rappuyer

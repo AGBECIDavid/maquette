@@ -475,6 +475,14 @@ QtObject {
     // invalide : un capteur muet est décrit comme tel, sinon le modèle comblerait.
     function stateSummary() {
         var parts = []
+        // Véhicule non relié : le modèle n'en sait rien, et doit le dire. Lui
+        // donner les valeurs par défaut, c'est le faire mentir avec aplomb.
+        if (!VehicleData.linked) {
+            parts.push("véhicule non connecté : vitesse, batterie, autonomie, ouvrants et réglages inconnus")
+            parts.push("heure " + AppState.time)
+            parts.push("écran affiché : " + AppState.screen)
+            return parts.join(" ; ") + "."
+        }
         parts.push(VehicleData.valid("speed")
                    ? "vitesse " + Math.round(VehicleData.speed) + " km/h, " + (VehicleData.moving ? "en roulage" : "à l'arrêt")
                    : "vitesse indisponible (capteur muet)")
@@ -488,7 +496,8 @@ QtObject {
         parts.push("heure " + AppState.time)
         var open = VehicleData.openings.filter(function (o) { return o.open && o.label.indexOf("Accès") !== 0 })
         parts.push(open.length ? "ouvert : " + open.map(function (o) { return o.label.toLowerCase() }).join(", ") : "ouvrants fermés")
-        parts.push(VehicleData.mediaPlaying ? "musique en lecture : " + VehicleData.trackTitle + " de " + VehicleData.trackArtist : "musique en pause")
+        if (VehicleData.demo)
+            parts.push(VehicleData.mediaPlaying ? "musique en lecture : " + VehicleData.trackTitle + " de " + VehicleData.trackArtist : "musique en pause")
         var alerts = VehicleData.activeAlerts
         parts.push(alerts.length ? "alertes : " + alerts.map(function (a) { return a.label }).join(", ") : "aucune alerte")
         parts.push("écran affiché : " + AppState.screen)

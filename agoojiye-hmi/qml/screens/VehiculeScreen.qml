@@ -735,4 +735,12 @@ Item {
             }
         }
     }
+
+    // Sans véhicule relié, cet écran n'aurait que des valeurs par défaut à
+    // montrer, et des commandes qui n'iraient nulle part.
+    Placeholder {
+        active: !VehicleData.linked
+        title: VehicleData.linkState === "lost" ? "Liaison véhicule perdue" : "Véhicule non connecté"
+        detail: "Aucune donnée ne vient de la navette. Cet écran se remplira tout seul dès que la liaison sera établie."
+    }
 }

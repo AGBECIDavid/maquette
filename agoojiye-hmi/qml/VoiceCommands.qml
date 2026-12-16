@@ -747,11 +747,20 @@ QtObject {
     }
 
     // Raison du refus, chaîne vide si la commande est permise.
+    readonly property var vehicleGroups:
+        ["Accès", "Conduite", "Ouvrants", "Signalisation", "Visibilité", "Éclairage"]
+
     function _refusal(cmd) {
         if (AppState.hvDiagnosticOpen)
             return "Diagnostic haute tension en cours. L'assistant reprendra après."
         if (AppState.booting)
             return "L'assistant sera disponible à la fin du démarrage."
+        // Une commande du véhicule sans véhicule relié n'irait nulle part : on
+        // le dit, plutôt que d'allumer des phares à l'écran seulement.
+        if (!VehicleData.linked && root.vehicleGroups.indexOf(cmd.group) >= 0)
+            return "Le véhicule n'est pas connecté : je ne peux pas le commander."
+        if (!VehicleData.demo && cmd.group === "Média")
+            return "Le système audio n'est pas encore relié à la tablette."
         if (cmd.stoppedOnly && VehicleData.moving)
             return "Impossible en roulant. Arrêtez la navette d'abord."
         return ""

@@ -8,7 +8,8 @@ Ce fichier suffit pour démarrer. Pour le reste :
 [DOCUMENTATION.md](DOCUMENTATION.md) (technologies, architecture, exécution,
 cible matérielle), [BACKEND.md](BACKEND.md) (brancher le vrai véhicule),
 [AUDIT.md](AUDIT.md) (audit de sécurité et de qualité, ce qui reste à faire),
-[TIERS.md](TIERS.md) (composants tiers et licences) et
+[TIERS.md](TIERS.md) (composants tiers et licences),
+[TABLETTE.md](TABLETTE.md) (installer sur la tablette, brancher véhicule et GPS) et
 [CARTE-3D.md](CARTE-3D.md) (carte 3D : les deux options, celle retenue, pourquoi).
 
 `AGOOJIYE-HMI-Documentation.pdf` est la même documentation mise en page, pour
@@ -16,6 +17,20 @@ la lire hors ligne ou l'imprimer. Elle est **figée à la révision indiquée su
 sa couverture** : le fichier Markdown reste la source, le PDF ne se met pas à
 jour tout seul. **Il date d'avant l'assistant conversationnel, la carte et
 l'audit** : pour ces sujets, lire les fichiers Markdown.
+
+## Sur la tablette de la navette
+
+La version qui va sur la tablette (Linux, Core i5) est la **version de
+production** : sans simulateur, plein écran, données du véhicule et vrai GPS.
+Tant que le véhicule n'est pas relié, ses valeurs s'affichent « - - » —
+jamais de valeur inventée.
+
+```bash
+./installer-tablette.sh        # teste sur la tablette, installe, lance au démarrage
+```
+
+Tout est expliqué dans [TABLETTE.md](TABLETTE.md) : installation, GPS, et
+comment le véhicule envoie ses données (port 7700, une ligne JSON par trame).
 
 ## Démarrer
 

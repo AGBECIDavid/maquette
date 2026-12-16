@@ -509,6 +509,60 @@ rm -rf "$BAD"
 [ $CODE -eq 1 ] || fail "carte malformée mal traitée (code $CODE)"
 echo "$OUT" | grep -q "carte=ABSENTE.*hors bornes" || fail "carte malformée non signalée : $OUT"
 
+# ---- 12 bis. tablette : données réelles ------------------------------------
+# Le mode de la tablette, sans simulateur : rien d'inventé tant que le
+# véhicule se tait, ses trames vérifiées une à une, la liaison déclarée perdue
+# quand il se tait de nouveau, et le GPS lu par gpsd (ici, un faux).
+echo "· tablette : données réelles"
+freeport() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
+VPORT="$(freeport)"; GPORT="$(freeport)"
+TAB="$(mktemp -d)"
+python3 tools/tablette/faux_gpsd.py --port "$GPORT" >/dev/null 2>&1 &
+GPS_PID=$!
+QT_QPA_PLATFORM=offscreen HMI_REEL=1 HMI_REEL_TRACE=11 HMI_REEL_SHOT="$TAB/fin.png" \
+    HMI_VEHICLE_PORT="$VPORT" HMI_GPSD_PORT="$GPORT" \
+    timeout 40 ./build/agoojiye-hmi >"$TAB/trace" 2>"$TAB/log" &
+APP_PID=$!
+veh() { python3 tools/tablette/faux_vehicule.py --port "$VPORT" "$@" 2>&1; }
+# Attendre que la prise écoute — sans rien envoyer : une trame, même vide,
+# compterait comme un véhicule relié.
+for _ in $(seq 1 40); do
+    python3 -c "import socket,sys; socket.create_connection(('127.0.0.1', int(sys.argv[1])), 1)" "$VPORT" \
+        2>/dev/null && break
+    sleep 0.25
+done
+sleep 0.5
+# Trames refusées : une par défaut de forme. Aucune ne doit compter comme
+# une liaison établie.
+for bad in '{"speed":"vite"}' '{"batteryLevel":150}' '{"batteryLevel":7.5}' '{"inconnu":1}' \
+           '{"range":80}' '{"driveGear":"Z"}' '{"openings":{"Toit":true}}' '[1,2]' 'pas du json'; do
+    R="$(veh --une "$bad")"
+    echo "$R" | grep -q "^erreur|" || { kill $APP_PID $GPS_PID 2>/dev/null; fail "trame invalide acceptée ($bad) : $R"; }
+done
+sleep 1
+veh --duree 3 >/dev/null &
+VEH_PID=$!
+sleep 1.5
+R="$(veh --une '{"speed":5}')"
+echo "$R" | grep -q "^erreur|une source est déjà connectée" \
+    || { kill $APP_PID $GPS_PID $VEH_PID 2>/dev/null; fail "deux sources acceptées en même temps : $R"; }
+wait $VEH_PID
+wait $APP_PID
+kill $GPS_PID 2>/dev/null
+T="$TAB/trace"
+head -1 "$T" | grep -q "liaison=absent|vitesse=- -|batterie=- -|alerte=Véhicule non connecté" \
+    || fail "au démarrage sans véhicule, l'écran montre des valeurs : $(head -1 "$T")"
+grep "liaison=ok" "$T" | grep -q "batterie=76|alerte=|" \
+    || fail "les trames du véhicule n'arrivent pas à l'écran : $(grep -m1 liaison=ok "$T")"
+grep "liaison=ok" "$T" | grep -q "vitesse=[0-9]" || fail "vitesse du véhicule non affichée"
+tail -1 "$T" | grep -q "liaison=lost|vitesse=- -|batterie=- -|alerte=Liaison véhicule perdue" \
+    || fail "véhicule muet, l'écran garde ses valeurs : $(tail -1 "$T")"
+grep -q "gps=1|position=ok" "$T" || fail "la position de gpsd n'arrive pas à la navigation"
+grep -vE "$NOISE|Liaison véhicule|^$" "$TAB/log" | grep -q . \
+    && { cat "$TAB/log" >&2; fail "avertissements en mode réel"; }
+[ -n "$KEEP_DIR" ] && cp "$TAB/fin.png" "$KEEP_DIR/tablette-liaison-perdue.png"
+rm -rf "$TAB"
+
 # ---- 13. construction de production ---------------------------------------------
 # Le binaire embarqué : sans simulateur, sans outils de recette. On vérifie
 # qu'il se construit, qu'il se déclare comme tel, et que les variables de
@@ -522,8 +576,16 @@ else
         && cmake --build build-production -j"$(nproc 2>/dev/null || echo 4)" >>"$LOG" 2>&1 \
         || { tail -30 "$LOG" >&2; fail "la construction de production a échoué"; }
     OUT="$(QT_QPA_PLATFORM=offscreen ./build-production/agoojiye-hmi --diagnostic 2>/dev/null)"
-    echo "$OUT" | grep -q "construction=production|outils_recette=absents|simulateur=arrete|carte=chargee" \
+    echo "$OUT" | grep -q "construction=production|outils_recette=absents|donnees=reelles|simulateur=arrete|carte=chargee" \
         || fail "le binaire de production ne se déclare pas comme tel : $OUT"
+    # Copié seul ailleurs, comme sur la tablette (/opt/agoojiye-hmi), il doit
+    # encore tout trouver : écrans, carte, polices sont dans le binaire.
+    ALONE="$(mktemp -d)"
+    cp build-production/agoojiye-hmi "$ALONE/"
+    OUT="$(cd / && QT_QPA_PLATFORM=offscreen "$ALONE/agoojiye-hmi" --diagnostic 2>/dev/null)"
+    rm -rf "$ALONE"
+    echo "$OUT" | grep -q "construction=production.*carte=chargee" \
+        || fail "le binaire de production ne marche pas une fois copié hors du dossier de construction : $OUT"
     # Avec ses variables de recette posées, il doit rester ouvert et muet :
     # en démonstration, HMI_VOICE imprime sa réponse et quitte aussitôt.
     OUT="$(QT_QPA_PLATFORM=offscreen HMI_VOICE="mode sport" HMI_FAULT=belt AGOOJIYE_MAP=/nonexistent \
@@ -538,6 +600,6 @@ else
 fi
 
 echo
-echo "OK — ${#EXPECTED[@]} panneaux, aucun avertissement, état cohérent, verrou HT actif, assistant vocal sûr, conversation tenue, alertes annoncées, navigation vérifiée, entrées malformées refusées, production sans outils de recette."
+echo "OK — ${#EXPECTED[@]} panneaux, aucun avertissement, état cohérent, verrou HT actif, assistant vocal sûr, conversation tenue, alertes annoncées, navigation vérifiée, entrées malformées refusées, mode tablette vérifié, production sans outils de recette."
 [ -n "$KEEP_DIR" ] && echo "Captures : $KEEP_DIR"
 exit 0

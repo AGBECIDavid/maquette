@@ -41,6 +41,27 @@ import QtQuick
 QtObject {
     id: root
 
+    // ---- Liaison avec le véhicule -----------------------------------------
+    // D'où viennent les valeurs ci-dessous :
+    //
+    //   "demo"    le simulateur (construction de démonstration)
+    //   "absent"  aucune trame reçue du véhicule depuis le démarrage
+    //   "ok"      le véhicule écrit, les trames sont fraîches
+    //   "lost"    le véhicule écrivait, il s'est tu (VehicleLink, C++)
+    //
+    // Hors liaison, les valeurs de départ de ce fichier ne sont que des
+    // valeurs par défaut : rien ne doit les afficher comme si elles étaient
+    // mesurées. `linked` faux rend donc tous les signaux « MISSING »
+    // (« - - » à l'écran), remplace les alertes du véhicule par une seule
+    // (« Véhicule non connecté ») et masque les écrans qui en dépendent.
+    property string linkState: agoojiyeDemo ? "demo" : "absent"
+    readonly property bool linked: linkState === "demo" || linkState === "ok"
+    readonly property bool demo: linkState === "demo"
+
+    // Vitesse mesurée par le GPS, km/h (-1 : inconnue). Sert à la navigation
+    // quand le véhicule ne donne pas la sienne.
+    property real gpsSpeed: -1
+
     // ---- Identité véhicule ---------------------------------------------
     property string vehicleName: "AGOOJIYE"
     property string vehicleModel: "Navette électrique"
@@ -83,6 +104,14 @@ QtObject {
         { label: "GPS", ok: true },
         { label: "Réseau", ok: true },
         { label: "Système multimédia", ok: true }
+    ]
+
+    // Ce que la séquence de démarrage montre : les contrôles du véhicule
+    // quand il répond, sinon ce qu'on sait vraiment — il ne répond pas, et
+    // le GPS (qui ne passe pas par lui) a ou non sa position.
+    readonly property var bootChecks: linked ? startupChecks : [
+        { label: "Connexion véhicule", ok: false },
+        { label: "GPS", ok: gpsFix }
     ]
 
     // ---- Chaîne haute tension ----------------------------------------------
@@ -300,6 +329,8 @@ QtObject {
     property var signalState: ({})
 
     function quality(name) {
+        if (!linked)
+            return "MISSING"
         return signalState[name] !== undefined ? signalState[name] : "OK"
     }
     function valid(name) { return quality(name) === "OK" }
@@ -327,6 +358,15 @@ QtObject {
                   batteryTemp: "température batterie" })[name] || name
     }
 
+    // Une valeur du véhicule prête à afficher, sans nom de signal : « - - »
+    // tant que le véhicule n'est pas relié. Pour tout ce qui n'a pas de
+    // qualité propre (températures, pneus, compteur…).
+    function show(value, digits) {
+        if (!linked)
+            return noValue
+        return digits !== undefined ? Number(value).toFixed(digits) : String(value)
+    }
+
     function reading(name, value, digits) {
         if (quality(name) === "MISSING")
             return noValue
@@ -341,6 +381,15 @@ QtObject {
     //         "WARNING"  demande une attention — elle s'affiche sans bloquer.
     //         "INFO"     signale, puis s'efface.
     readonly property var activeAlerts: {
+        // Sans liaison, les valeurs ci-dessus sont des valeurs par défaut :
+        // en déduire des alertes, ce serait en inventer. Une seule chose est
+        // sûre, et elle se dit.
+        if (!linked)
+            return [{ id: "link", level: "WARNING", icon: "ph-warning",
+                      label: linkState === "lost" ? "Liaison véhicule perdue"
+                                                  : "Véhicule non connecté",
+                      detail: "Les valeurs du véhicule ne sont pas affichées." }]
+
         var out = []
 
         if (moving && parkingBrake)

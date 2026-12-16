@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(AgoojiyeHMI LANGUAGES CXX)
+project(AgoojiyeHMI VERSION 1.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -81,6 +81,8 @@ qt_add_executable(agoojiye-hmi
     mapdata.cpp
     navigation.h
     navigation.cpp
+    vehiclelink.h
+    vehiclelink.cpp
     mapview.h
     mapview.cpp
 )
@@ -126,6 +128,7 @@ qt_add_qml_module(agoojiye-hmi
         qml/components/NavRoutePanel.qml
         qml/components/NavGuidancePanel.qml
         qml/components/NavStepList.qml
+        qml/components/Placeholder.qml
         qml/screens/BootScreen.qml
         qml/screens/HvDiagnosticScreen.qml
         qml/screens/DashboardScreen.qml
@@ -241,6 +244,7 @@ target_link_libraries(agoojiye-hmi
         Qt6::Network
 )
 
+target_compile_definitions(agoojiye-hmi PRIVATE AGOOJIYE_VERSION="${PROJECT_VERSION}")
 if(AGOOJIYE_PRODUCTION)
     target_compile_definitions(agoojiye-hmi PRIVATE AGOOJIYE_PRODUCTION)
 endif()

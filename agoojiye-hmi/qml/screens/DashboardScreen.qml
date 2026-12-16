@@ -78,7 +78,7 @@ Item {
                 Text { text: "BATTERIE"; font.family: Theme.fontFamily; font.pixelSize: 13; font.weight: Font.DemiBold; font.letterSpacing: 1.6; color: Theme.textMuted }
                 Row {
                     spacing: 12
-                    Icon { name: "ph-battery-high"; fill: true; size: 30; color: Theme.green; anchors.verticalCenter: parent.verticalCenter }
+                    Icon { name: "ph-battery-high"; fill: true; size: 30; color: VehicleData.linked ? Theme.green : Theme.textDim; anchors.verticalCenter: parent.verticalCenter }
                     Text { text: VehicleData.reading("battery", VehicleData.batteryLevel) + (VehicleData.valid("battery") ? " %" : ""); font.family: Theme.fontFamily; font.pixelSize: 30; font.weight: Font.Bold; color: Theme.green; anchors.verticalCenter: parent.verticalCenter }
                 }
             }
@@ -131,7 +131,7 @@ Item {
             y: 26
             width: 92
             height: parent.height - 52
-            value: VehicleData.batteryFraction
+            value: VehicleData.linked ? VehicleData.batteryFraction : 0
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -305,6 +305,7 @@ Item {
 
     // ---- cruise / limit pill --------------------------------------------
     Rectangle {
+        visible: VehicleData.linked
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height - root.stripHeight - 34 - 52
         height: 52
@@ -343,6 +344,9 @@ Item {
             anchors.fill: parent
             anchors.leftMargin: 60
             anchors.rightMargin: 60
+            // Voyants éteints tant que le véhicule ne dit rien : un « P » rouge
+            // sorti des valeurs par défaut ressemblerait à un vrai témoin.
+            opacity: VehicleData.linked ? 1 : 0.35
 
             Item {
                 width: parent.width / 5; height: parent.height
@@ -355,14 +359,14 @@ Item {
                     anchors.centerIn: parent
                     width: 30; height: 30; radius: 15
                     border.width: 2.5; color: "transparent"
-                    border.color: VehicleData.parkingBrake ? Theme.red : Theme.textDim
+                    border.color: VehicleData.linked && VehicleData.parkingBrake ? Theme.red : Theme.textDim
                     Text { anchors.centerIn: parent; text: "P"; font.family: Theme.fontFamily; font.pixelSize: 15; font.weight: Font.Bold;
-                           color: VehicleData.parkingBrake ? Theme.red : Theme.textDim }
+                           color: VehicleData.linked && VehicleData.parkingBrake ? Theme.red : Theme.textDim }
                 }
             }
             Item {
                 width: parent.width / 5; height: parent.height
-                Text { anchors.centerIn: parent; text: VehicleData.driveMode; font.family: Theme.fontFamily; font.pixelSize: 19; font.weight: Font.Bold; font.letterSpacing: 1.5; color: Theme.green }
+                Text { anchors.centerIn: parent; text: VehicleData.show(VehicleData.driveMode); font.family: Theme.fontFamily; font.pixelSize: 19; font.weight: Font.Bold; font.letterSpacing: 1.5; color: VehicleData.linked ? Theme.green : Theme.textDim }
             }
             Item {
                 width: parent.width / 5; height: parent.height
@@ -370,7 +374,7 @@ Item {
                     anchors.centerIn: parent
                     spacing: 10
                     Text { text: "ODO"; font.family: Theme.fontFamily; font.pixelSize: 14; color: Theme.textMuted; font.letterSpacing: 1.1; anchors.baseline: odoVal.baseline }
-                    Text { id: odoVal; text: root.formatKm(VehicleData.odometer) + " km"; font.family: Theme.fontFamily; font.pixelSize: 19; font.weight: Font.DemiBold; color: Theme.textPrimary }
+                    Text { id: odoVal; text: VehicleData.linked ? root.formatKm(VehicleData.odometer) + " km" : VehicleData.noValue; font.family: Theme.fontFamily; font.pixelSize: 19; font.weight: Font.DemiBold; color: Theme.textPrimary }
                 }
             }
             Item {

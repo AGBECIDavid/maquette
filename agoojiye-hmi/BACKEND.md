@@ -249,13 +249,20 @@ violée sur 30 s, et que chaque panne injectée remonte bien jusqu'au bandeau.
 Construire avec `-DAGOOJIYE_PRODUCTION=ON` (voir « Remplacer le simulateur par
 le véhicule ») et vérifier `--diagnostic` sur la cible.
 
-**Attention aux valeurs de départ.** Sans simulateur et sans backend,
-`VehicleData` garde ses valeurs initiales (82 % de batterie, chaîne haute
-tension saine, ceinture bouclée…) : elles s'affichent comme si elles étaient
-mesurées. Tant que la vraie source n'écrit pas un signal, il doit être déclaré
-manquant — `setQuality(nom, "MISSING")` au démarrage du backend, levé à la
-première trame reçue. C'est au backend de le faire ; ce point est ouvert
-(AUDIT.md, « Ce qui reste »).
+**Valeurs de départ.** Réglé : en données réelles, `VehicleData.linkState`
+vaut `"absent"` jusqu'à la première trame du véhicule, puis `"ok"`, puis
+`"lost"` après 2 s de silence. Hors `"ok"`, tous les signaux sont « MISSING »
+(« - - » à l'écran), les alertes du véhicule laissent place à « Véhicule non
+connecté », et les écrans Véhicule, Conduite, ADAS, Entretien sont masqués.
+Les valeurs de départ de `VehicleData` ne s'affichent donc plus jamais comme
+des mesures.
+
+**La façon de brancher retenue pour la tablette** est la prise TCP de
+`vehiclelink.cpp` : la passerelle CAN envoie une ligne JSON par trame sur
+`127.0.0.1:7700`, la tablette vérifie chaque champ (liste blanche, type,
+bornes) et renvoie les demandes du conducteur (`{"commande": …}`). Protocole
+complet et exemples : [TABLETTE.md](TABLETTE.md), § « Brancher le véhicule ».
+Le GPS passe par gpsd (`GpsdClient`, même fichier).
 
 ## Ce que contient VehicleData
 

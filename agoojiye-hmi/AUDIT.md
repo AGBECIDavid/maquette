@@ -98,6 +98,10 @@ relevés, et le test tolère 2,1 pour absorber cet écart d'échantillonnage.
 
 ## 5. Ce qui reste
 
+F10 (valeurs de départ affichées comme des mesures en production) est **réglé**
+par le mode tablette : sans trame du véhicule, tout s'affiche « - - »
+(TABLETTE.md, BACKEND.md).
+
 | # | Sujet | Pourquoi ce n'est pas fait | Prochaine action |
 |---|---|---|---|
 | M7 | **L'assistant n'écoute bien qu'avec un casque.** | la cause n'est pas établie ; elle se diagnostique sur une machine avec micro et haut-parleurs | essai réel après le délai de 700 ms ; sinon annulation d'écho PipeWire (DOCUMENTATION.md §6.7) |
@@ -105,8 +109,7 @@ relevés, et le test tolère 2,1 pour absorber cet écart d'échantillonnage.
 | M5 | Empreintes des modèles non inscrites. | Hugging Face est injoignable depuis l'environnement d'audit | `./voice.sh verify`, comparer à la source, `./voice.sh pin` |
 | F4 | Intégration continue absente du dépôt d'équipe. | le workflow vit hors de `agoojiye-hmi/` : la copie habituelle ne l'emporte pas | le copier à la racine du dépôt d'équipe et regarder son premier passage |
 | F7 | **Qui parle n'est pas identifié.** Un passager peut dire « déverrouille » à l'arrêt. | choix de conception | à trancher par l'équipe ; sinon, réserver ces commandes au bouton micro du conducteur |
-| F8 | Valeurs fictives : numéro de série, « 4G », wifi, média, téléphone. | pas de backend | à brancher avec le véhicule |
-| F10 | **Valeurs de départ en production.** Sans backend, `VehicleData` affiche ses valeurs initiales (82 %, chaîne haute tension saine) comme si elles étaient mesurées. Constaté pendant la correction de M3. | c'est le rôle du backend, qui n'existe pas encore | déclarer chaque signal manquant jusqu'à sa première trame (BACKEND.md) |
+| F8 | Média et téléphone sans vraie source. | pas de backend | en production, ces écrans affichent « Bientôt disponible » ; numéro de série, 4G, Wi-Fi ne s'affichent plus sans source (TABLETTE.md) |
 | F11 | Failles connues de whisper.cpp et llama.cpp aux versions épinglées. | pas de base consultable ici | les passer en revue avant d'embarquer |
 | F12 | Licence du projet ; textes des licences tierces ; conditions d'usage des images générées. | décision d'équipe | TIERS.md |
 | F13 | PDF de documentation antérieur à la voix, à la carte et à l'audit. | la chaîne qui le produisait n'est pas dans le dépôt | le régénérer, ou le retirer |

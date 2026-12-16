@@ -17,6 +17,10 @@
 #include <QJSValue>
 #include "localurl.h"
 #include "navigation.h"
+#include "vehiclelink.h"
+
+#include <QInputDevice>
+#include <QStorageInfo>
 
 #ifndef AGOOJIYE_PRODUCTION
 namespace {
@@ -45,18 +49,55 @@ int main(int argc, char *argv[])
     QFontDatabase::addApplicationFont(":/AgoojiyeHMI/assets/fonts/inter/Inter-Bold.otf");
 
     QQmlApplicationEngine engine;
+    // Le module QML est dans le binaire (qrc:/AgoojiyeHMI). Sans ce chemin,
+    // Qt 6.4 le cherche aussi à côté de l'exécutable, dans le dossier de
+    // construction : copié ailleurs (/opt sur la tablette), le binaire ne
+    // trouvait plus une partie de ses écrans.
+    engine.addImportPath(QStringLiteral("qrc:/"));
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreationFailed,
         &app, []() { QCoreApplication::exit(-1); },
         Qt::QueuedConnection);
-    // Démonstration ou production : décidé à la compilation
-    // (-DAGOOJIYE_PRODUCTION=ON), lu par le simulateur et par la barre du haut.
+    // Démonstration ou données réelles. La construction de production est
+    // toujours en données réelles. Celle de démonstration aussi quand
+    // HMI_REEL=1 : c'est ainsi que la recette vérifie le mode réel sans perdre
+    // ses outils.
 #ifdef AGOOJIYE_PRODUCTION
-    engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeDemo"), false);
+    const bool demo = false;
+    const quint16 vehiclePort = VehicleLink::kDefaultPort;
+    const quint16 gpsdPort = GpsdClient::kDefaultPort;
 #else
-    engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeDemo"), true);
+    const bool demo = qEnvironmentVariable("HMI_REEL") != QLatin1String("1");
+    const quint16 vehiclePort = qEnvironmentVariableIsSet("HMI_VEHICLE_PORT")
+        ? quint16(qEnvironmentVariableIntValue("HMI_VEHICLE_PORT")) : VehicleLink::kDefaultPort;
+    const quint16 gpsdPort = qEnvironmentVariableIsSet("HMI_GPSD_PORT")
+        ? quint16(qEnvironmentVariableIntValue("HMI_GPSD_PORT")) : GpsdClient::kDefaultPort;
 #endif
+    engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeDemo"), demo);
+    engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeVersion"),
+                                             QStringLiteral(AGOOJIYE_VERSION));
+    {
+        const QStorageInfo disk = QStorageInfo::root();
+        const double gb = 1024.0 * 1024 * 1024;
+        engine.rootContext()->setContextProperty(
+            QStringLiteral("agoojiyeStorage"),
+            disk.isValid() ? QStringLiteral("%1 Go / %2 Go")
+                                 .arg((disk.bytesTotal() - disk.bytesAvailable()) / gb, 0, 'f', 1)
+                                 .arg(disk.bytesTotal() / gb, 0, 'f', 1)
+                           : QStringLiteral("inconnu"));
+    }
     engine.load(QUrl(QStringLiteral("qrc:/AgoojiyeHMI/qml/Main.qml")));
+
+    // Écran tactile : pas de flèche de souris au milieu de l'interface. Une
+    // souris branchée la fait revenir au premier mouvement (Qt la remontre).
+    if (!demo) {
+        for (const QInputDevice *d : QInputDevice::devices()) {
+            if (d->type() == QInputDevice::DeviceType::TouchScreen) {
+                QGuiApplication::setOverrideCursor(Qt::BlankCursor);
+                break;
+            }
+        }
+    }
 
     // --diagnostic : dit ce qu'est ce binaire et dans quel état il démarre,
     // puis quitte. Présent dans les deux constructions : c'est ainsi qu'on
@@ -84,14 +125,31 @@ int main(int argc, char *argv[])
         const char *kind = "demonstration";
         const char *qa = "presents";
 #endif
-        printf("diagnostic|construction=%s|outils_recette=%s|simulateur=%s|carte=%s|lieux=%d|micro=%s|qt=%s\n",
-               kind, qa,
+        printf("diagnostic|construction=%s|outils_recette=%s|donnees=%s|simulateur=%s|carte=%s|lieux=%d|micro=%s|version=%s|qt=%s\n",
+               kind, qa, demo ? "demonstration" : "reelles",
                o->property("simulateur").toBool() ? "actif" : "arrete",
                o->property("carte").toBool() ? "chargee" : qPrintable("ABSENTE: " + o->property("erreurCarte").toString()),
                o->property("lieux").toInt(),
                o->property("micro").toBool() ? "compile" : "absent",
-               qVersion());
+               AGOOJIYE_VERSION, qVersion());
         return o->property("carte").toBool() ? 0 : 1;
+    }
+
+    // ---- données réelles : la prise du véhicule et le GPS ------------------
+    if (!demo && !engine.rootObjects().isEmpty()) {
+        QQmlComponent dataProbe(&engine);
+        dataProbe.setData("import QtQml\nimport AgoojiyeHMI\n"
+                          "QtObject { property QtObject data: VehicleData }", QUrl());
+        QObject *probe = dataProbe.create(engine.rootContext());
+        QObject *vehicleData = probe ? probe->property("data").value<QObject *>() : nullptr;
+        if (vehicleData) {
+            auto *link = new VehicleLink(vehicleData, vehiclePort, &app);
+            if (!link->listening())
+                qWarning("Les données du véhicule ne pourront pas arriver.");
+            new GpsdClient(vehicleData, gpsdPort, &app);
+        } else {
+            qWarning("VehicleData introuvable : ni véhicule ni GPS ne seront lus.");
+        }
     }
 
 #ifdef AGOOJIYE_PRODUCTION
@@ -100,7 +158,8 @@ int main(int argc, char *argv[])
     // ne rien faire.
     for (const char *name : { "HMI_HV", "HMI_FAULT", "HMI_VOICE", "HMI_ASSISTANT", "HMI_VOICE_WAV",
                               "HMI_NAV", "HMI_TRACE", "HMI_SCREENSHOT_DIR", "HMI_BOOT_FRAMES",
-                              "HMI_SIM_SPEED", "AGOOJIYE_MAP" }) {
+                              "HMI_SIM_SPEED", "AGOOJIYE_MAP", "HMI_REEL", "HMI_REEL_TRACE",
+                              "HMI_REEL_SHOT", "HMI_VEHICLE_PORT", "HMI_GPSD_PORT" }) {
         if (qEnvironmentVariableIsSet(name))
             qWarning("%s ignorée : binaire de production, outils de recette absents.", name);
     }
@@ -711,6 +770,50 @@ int main(int argc, char *argv[])
             });
             timer->start();
         }
+    }
+
+    // Recette du mode réel : HMI_REEL_TRACE=<secondes> (avec HMI_REEL=1)
+    // écrit l'état de la liaison et du GPS toutes les 250 ms, puis quitte.
+    //   reel|liaison=ok|vitesse=23.5|alerte=…|gps=1|position=ok|ecran=…
+    // HMI_REEL_SHOT=<fichier.png> garde une capture de la dernière image.
+    const int reelTrace = qEnvironmentVariableIntValue("HMI_REEL_TRACE");
+    if (reelTrace > 0 && !engine.rootObjects().isEmpty()) {
+        QQmlComponent traceProbe(&engine);
+        traceProbe.setData("import QtQml\nimport AgoojiyeHMI\n"
+                           "QtObject {\n"
+                           "  property string liaison: VehicleData.linkState\n"
+                           "  property string vitesse: VehicleData.reading('speed', VehicleData.speed, 1)\n"
+                           "  property string batterie: VehicleData.reading('battery', VehicleData.batteryLevel)\n"
+                           "  property string alerte: VehicleData.topAlert ? VehicleData.topAlert.label : ''\n"
+                           "  property bool gps: VehicleData.gpsFix\n"
+                           "  property string position: Navigation.positionState\n"
+                           "  property string phares: VehicleData.headlights\n"
+                           "}", QUrl());
+        QObject *t = traceProbe.create(engine.rootContext());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        const QString shot = qEnvironmentVariable("HMI_REEL_SHOT");
+        auto *timer = new QTimer(&app);
+        auto *clock = new QElapsedTimer();
+        clock->start();
+        timer->setInterval(250);
+        QObject::connect(timer, &QTimer::timeout, &app, [=, &app]() {
+            if (t)
+                printf("reel|liaison=%s|vitesse=%s|batterie=%s|alerte=%s|gps=%d|position=%s|phares=%s\n",
+                       qPrintable(t->property("liaison").toString()),
+                       qPrintable(t->property("vitesse").toString()),
+                       qPrintable(t->property("batterie").toString()),
+                       qPrintable(t->property("alerte").toString()),
+                       t->property("gps").toBool() ? 1 : 0,
+                       qPrintable(t->property("position").toString()),
+                       qPrintable(t->property("phares").toString()));
+            fflush(stdout);
+            if (clock->elapsed() >= reelTrace * 1000) {
+                if (window && !shot.isEmpty())
+                    window->grabWindow().save(shot);
+                app.quit();
+            }
+        });
+        timer->start();
     }
 
     // Dev-only: HMI_BOOT_FRAMES=<dir> lets the startup animation play and grabs

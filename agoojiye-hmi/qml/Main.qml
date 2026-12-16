@@ -9,6 +9,30 @@ Window {
     height: 900
     color: "#01030a"
     title: "AGOOJIYE HMI"
+    // Sur la tablette, l'interface occupe tout l'écran ; la démonstration
+    // reste une fenêtre qu'on peut déplacer sur un PC.
+    visibility: agoojiyeDemo ? Window.AutomaticVisibility : Window.FullScreen
+    // Sans gestionnaire de fenêtres (session kiosque), « plein écran » ne fait
+    // rien : on prend alors l'écran nous-mêmes.
+    Component.onCompleted: {
+        if (!agoojiyeDemo && screen) {
+            x = screen.virtualX
+            y = screen.virtualY
+            width = screen.width
+            height = screen.height
+        }
+    }
+
+    // ---- adaptation à l'écran ----------------------------------------------
+    // Les écrans sont dessinés pour 1600 × 900. Sur un autre écran, on garde
+    // ce plan et on l'agrandit ou le réduit d'un seul bloc — les textes, les
+    // marges et les zones d'appui gardent leurs proportions. Un écran plus
+    // haut (16:10, la plupart des tablettes) reçoit jusqu'à 100 lignes de plus
+    // au lieu de bandes noires ; au-delà, l'image est centrée.
+    readonly property real designWidth: 1600
+    readonly property real designHeight:
+        Math.max(900, Math.min(1000, designWidth * height / Math.max(1, width)))
+    readonly property real uiScale: Math.min(width / designWidth, height / designHeight)
 
     // Un singleton QML n'existe qu'au premier accès. Le nommer ici démarre la
     // source de données ; c'est aussi le seul endroit à changer pour brancher
@@ -94,7 +118,13 @@ Window {
     Binding { target: Navigation; property: "gpsLongitude"; value: VehicleData.longitude }
     Binding { target: Navigation; property: "gpsHeading"; value: VehicleData.heading }
     Binding { target: Navigation; property: "gpsFix"; value: VehicleData.gpsFix }
-    Binding { target: Navigation; property: "vehicleSpeed"; value: VehicleData.speed }
+    // La vitesse sert à estimer la position quand le GPS se tait. Celle du
+    // véhicule d'abord ; sans véhicule relié, celle du GPS ; sinon zéro — la
+    // position reste où elle est plutôt que de glisser au hasard.
+    Binding {
+        target: Navigation; property: "vehicleSpeed"
+        value: VehicleData.linked ? VehicleData.speed : Math.max(0, VehicleData.gpsSpeed)
+    }
     Binding { target: VehicleSimulator; property: "path"; value: Navigation.drivePath }
     Binding { target: VehicleSimulator; property: "pathLoopFrom"; value: Navigation.drivePathLoopFrom }
     Binding { target: VehicleSimulator; property: "pathVersion"; value: Navigation.drivePathVersion }
@@ -112,143 +142,151 @@ Window {
         }
     }
 
-    Rectangle {
-        id: frame
-        anchors.fill: parent
-        radius: 30
-        color: "#02040a"
-        border.width: 1
-        border.color: Theme.frameBorder
-        clip: true
+    Item {
+        id: canvas
+        width: appWindow.designWidth
+        height: appWindow.designHeight
+        anchors.centerIn: parent
+        scale: appWindow.uiScale
 
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Theme.frameBgTop }
-            GradientStop { position: 0.55; color: Theme.frameBgMid }
-            GradientStop { position: 1.0; color: Theme.frameBgBottom }
-        }
-
-        // Les deux barres se déploient au lieu d'apparaître d'un coup : la
-        // sortie de la séquence de démarrage devient un enchaînement et non une
-        // coupure. Leur hauteur animée pilote celle de la zone de contenu, donc
-        // tout glisse ensemble.
-        Column {
+        Rectangle {
+            id: frame
             anchors.fill: parent
+            radius: agoojiyeDemo ? 30 : 0
+            color: "#02040a"
+            border.width: 1
+            border.color: Theme.frameBorder
+            clip: true
 
-            StatusBar {
-                id: statusBar
-                width: parent.width
-                height: AppState.showStatusBar ? 66 : 0
-                opacity: AppState.showStatusBar ? 1 : 0
-                visible: height > 0
-                Behavior on height { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Theme.frameBgTop }
+                GradientStop { position: 0.55; color: Theme.frameBgMid }
+                GradientStop { position: 1.0; color: Theme.frameBgBottom }
             }
 
-            // Le bandeau d'alerte prend sa place dans la colonne plutôt que de
-            // se poser par-dessus : recouvrir un titre ou une commande au
-            // moment précis où le conducteur la cherchait est pire que de
-            // décaler l'écran de quelques dizaines de pixels.
-            AlertBanner {
-                id: alertBanner
-                width: parent.width
-                visible: !AppState.booting && height > 0
-            }
+            // Les deux barres se déploient au lieu d'apparaître d'un coup : la
+            // sortie de la séquence de démarrage devient un enchaînement et non une
+            // coupure. Leur hauteur animée pilote celle de la zone de contenu, donc
+            // tout glisse ensemble.
+            Column {
+                anchors.fill: parent
 
-            Item {
-                id: content
-                width: parent.width
-                height: parent.height - statusBar.height - alertBanner.height - bottomNav.height
-
-                // Les écrans entrent en fondu et en léger glissement vers le
-                // haut quand la séquence de démarrage rend la main.
-                Item {
-                    id: screens
+                StatusBar {
+                    id: statusBar
                     width: parent.width
-                    height: parent.height
-                    opacity: AppState.booting ? 0 : 1
-                    y: AppState.booting ? 30 : 0
-                    visible: opacity > 0
-                    Behavior on opacity { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
-                    Behavior on y { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
+                    height: AppState.showStatusBar ? 66 : 0
+                    opacity: AppState.showStatusBar ? 1 : 0
+                    visible: height > 0
+                    Behavior on height { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
+                }
 
-                    DashboardScreen { anchors.fill: parent; visible: AppState.screen === "dash" }
-                    MenuScreen { anchors.fill: parent; visible: AppState.screen === "menu" }
-                    VehiculeScreen { anchors.fill: parent; visible: AppState.screen === "veh" }
-                    NavigationScreen { anchors.fill: parent; visible: AppState.screen === "nav" }
-                    MediaScreen { anchors.fill: parent; visible: AppState.screen === "media" }
-                    MediaNowScreen { anchors.fill: parent; visible: AppState.screen === "mediaNow" }
-                    AdasScreen { anchors.fill: parent; visible: AppState.screen === "adas" }
-                    ConduiteScreen { anchors.fill: parent; visible: AppState.screen === "conduite" }
-                    PhoneScreen { anchors.fill: parent; visible: AppState.screen === "phone" }
-                    EntretienScreen { anchors.fill: parent; visible: AppState.screen === "entretien" }
-                    SettingsScreen { anchors.fill: parent; visible: AppState.screen === "parametres" }
+                // Le bandeau d'alerte prend sa place dans la colonne plutôt que de
+                // se poser par-dessus : recouvrir un titre ou une commande au
+                // moment précis où le conducteur la cherchait est pire que de
+                // décaler l'écran de quelques dizaines de pixels.
+                AlertBanner {
+                    id: alertBanner
+                    width: parent.width
+                    visible: !AppState.booting && height > 0
+                }
+
+                Item {
+                    id: content
+                    width: parent.width
+                    height: parent.height - statusBar.height - alertBanner.height - bottomNav.height
+
+                    // Les écrans entrent en fondu et en léger glissement vers le
+                    // haut quand la séquence de démarrage rend la main.
+                    Item {
+                        id: screens
+                        width: parent.width
+                        height: parent.height
+                        opacity: AppState.booting ? 0 : 1
+                        y: AppState.booting ? 30 : 0
+                        visible: opacity > 0
+                        Behavior on opacity { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
+                        Behavior on y { NumberAnimation { duration: 620; easing.type: Easing.OutCubic } }
+
+                        DashboardScreen { anchors.fill: parent; visible: AppState.screen === "dash" }
+                        MenuScreen { anchors.fill: parent; visible: AppState.screen === "menu" }
+                        VehiculeScreen { anchors.fill: parent; visible: AppState.screen === "veh" }
+                        NavigationScreen { anchors.fill: parent; visible: AppState.screen === "nav" }
+                        MediaScreen { anchors.fill: parent; visible: AppState.screen === "media" }
+                        MediaNowScreen { anchors.fill: parent; visible: AppState.screen === "mediaNow" }
+                        AdasScreen { anchors.fill: parent; visible: AppState.screen === "adas" }
+                        ConduiteScreen { anchors.fill: parent; visible: AppState.screen === "conduite" }
+                        PhoneScreen { anchors.fill: parent; visible: AppState.screen === "phone" }
+                        EntretienScreen { anchors.fill: parent; visible: AppState.screen === "entretien" }
+                        SettingsScreen { anchors.fill: parent; visible: AppState.screen === "parametres" }
+                    }
+                }
+
+                BottomNav {
+                    id: bottomNav
+                    width: parent.width
+                    height: AppState.showNavBar ? 78 : 0
+                    opacity: AppState.showNavBar ? 1 : 0
+                    visible: height > 0
+                    Behavior on height { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
                 }
             }
 
-            BottomNav {
-                id: bottomNav
-                width: parent.width
-                height: AppState.showNavBar ? 78 : 0
-                opacity: AppState.showNavBar ? 1 : 0
-                visible: height > 0
-                Behavior on height { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: 520; easing.type: Easing.OutCubic } }
+            // Conversation en cours, par-dessus l'écran ouvert. Masquée sur la page
+            // de l'assistant, qui montre déjà tout le fil.
+            AssistantBubble {
+                z: 4
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: bottomNav.height + 16
+                readonly property bool onConsole: AppState.screen === "parametres"
+                                                  && AppState.section("parametres") === 5
+                readonly property bool live: Assistant.awake || Assistant.thinking || Assistant.alerting
+                                             || (VoiceAnnouncer.speaking && Assistant.dialog.length > 0)
+                visible: opacity > 0
+                opacity: live && !onConsole && !AppState.booting ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             }
-        }
 
-        // Conversation en cours, par-dessus l'écran ouvert. Masquée sur la page
-        // de l'assistant, qui montre déjà tout le fil.
-        AssistantBubble {
-            z: 4
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: bottomNav.height + 16
-            readonly property bool onConsole: AppState.screen === "parametres"
-                                              && AppState.section("parametres") === 5
-            readonly property bool live: Assistant.awake || Assistant.thinking || Assistant.alerting
-                                         || (VoiceAnnouncer.speaking && Assistant.dialog.length > 0)
-            visible: opacity > 0
-            opacity: live && !onConsole && !AppState.booting ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-        }
-
-        // La séquence de démarrage n'est pas un écran mais une couche, posée
-        // par-dessus toute l'application et retirée une fois jouée. Elle est
-        // hors de la colonne pour garder sa taille pleine pendant que les
-        // barres se déploient derrière elle.
-        Loader {
-            id: bootLayer
-            anchors.fill: parent
-            z: 5
-            active: AppState.bootPlaying
-            sourceComponent: BootScreen {
-                // La coque se révèle d'abord, le fondu de la séquence
-                // se joue par-dessus : les deux se croisent.
-                onHandoff: AppState.bootReveal()
-                onFinished: AppState.bootDone()
-                // La chaîne haute tension a refusé : on ne révèle rien, on
-                // remplace la séquence par le diagnostic.
-                onHvFault: AppState.openHvDiagnostic()
+            // La séquence de démarrage n'est pas un écran mais une couche, posée
+            // par-dessus toute l'application et retirée une fois jouée. Elle est
+            // hors de la colonne pour garder sa taille pleine pendant que les
+            // barres se déploient derrière elle.
+            Loader {
+                id: bootLayer
+                anchors.fill: parent
+                z: 5
+                active: AppState.bootPlaying
+                sourceComponent: BootScreen {
+                    // La coque se révèle d'abord, le fondu de la séquence
+                    // se joue par-dessus : les deux se croisent.
+                    onHandoff: AppState.bootReveal()
+                    onFinished: AppState.bootDone()
+                    // La chaîne haute tension a refusé : on ne révèle rien, on
+                    // remplace la séquence par le diagnostic.
+                    onHvFault: AppState.openHvDiagnostic()
+                }
             }
-        }
 
-        // Diagnostic haute tension. Au-dessus de tout le reste, barre du haut
-        // comprise : à cet instant il n'y a rien d'autre à faire que lire ce
-        // qui ne va pas.
-        Loader {
-            anchors.fill: parent
-            z: 6
-            active: AppState.hvDiagnosticOpen
-            sourceComponent: HvDiagnosticScreen {
-                onDismissed: AppState.dismissHvDiagnostic()
+            // Diagnostic haute tension. Au-dessus de tout le reste, barre du haut
+            // comprise : à cet instant il n'y a rien d'autre à faire que lire ce
+            // qui ne va pas.
+            Loader {
+                anchors.fill: parent
+                z: 6
+                active: AppState.hvDiagnosticOpen
+                sourceComponent: HvDiagnosticScreen {
+                    onDismissed: AppState.dismissHvDiagnostic()
+                }
             }
-        }
 
-        // Sits above the screens purely as a depth cue — never interactive.
-        Vignette {
-            anchors.fill: parent
-            z: 10
-            strength: 0.40
+            // Sits above the screens purely as a depth cue — never interactive.
+            Vignette {
+                anchors.fill: parent
+                z: 10
+                strength: 0.40
+            }
         }
     }
 }
