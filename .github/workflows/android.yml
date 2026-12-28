@@ -75,16 +75,26 @@ jobs:
           SDK="$ANDROID_HOME"
           IMG="system-images;android-30;google_apis;x86_64"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$IMG" >/dev/null
+          # Un seul dossier pour l'outil qui crée la tablette et celui qui la lance.
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"; mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n tablette -k "$IMG"
-          AVD="${ANDROID_AVD_HOME:-$HOME/.android/avd}/tablette.avd"
-          [ -d "$AVD" ] || AVD="$(find "$HOME" -maxdepth 5 -name tablette.avd | head -1)"
-          printf 'hw.lcd.width=1920\nhw.lcd.height=1200\nhw.lcd.density=240\nhw.initialOrientation=landscape\nhw.ramSize=3072\nhw.gps=yes\n' >> "$AVD/config.ini"
+          INI="$ANDROID_AVD_HOME/tablette.avd/config.ini"
+          sed -i -E '/^hw\.(lcd\.|initialOrientation|ramSize|gps)/d' "$INI"
+          printf '%s\n' hw.lcd.width=1920 hw.lcd.height=1200 hw.lcd.density=240 \
+            hw.initialOrientation=landscape hw.ramSize=3072 hw.gps=yes >> "$INI"
+          ADB="$SDK/platform-tools/adb"; LOG="$RUNNER_TEMP/emulateur.log"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           nohup "$SDK/emulator/emulator" -avd tablette -no-window -no-audio -no-boot-anim \
-            -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulateur.log" 2>&1 &
-          timeout 400 "$SDK/platform-tools/adb" wait-for-device shell \
-            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          "$SDK/platform-tools/adb" shell settings put secure location_mode 3
+            -no-snapshot -gpu swiftshader_indirect > "$LOG" 2>&1 &
+          EMU=$!
+          for i in $(seq 1 150); do
+            [ "$(timeout 5 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] && break
+            kill -0 $EMU 2>/dev/null || { cat "$LOG"; echo "l'émulateur s'est arrêté"; exit 1; }
+            sleep 2
+          done
+          "$ADB" shell getprop sys.boot_completed | grep -q 1 || { tail -40 "$LOG"; exit 1; }
+          "$ADB" shell settings put secure location_mode 3
+          "$ADB" shell wm size
       - name: Essai
         run: agoojiye-hmi/tools/tablette/essai_android.sh agoojiye-hmi.apk "$RUNNER_TEMP/captures"
       - uses: actions/upload-artifact@v4
