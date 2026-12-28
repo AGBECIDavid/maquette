@@ -48,22 +48,12 @@ VoiceAnnouncer::VoiceAnnouncer(QObject *parent)
 #ifdef AGOOJIYE_HAS_TTS
     m_tts = new QTextToSpeech(this);
 
-    // Voix française si le système en propose une ; sinon on garde la voix par
-    // défaut plutôt que de renoncer à parler.
-    for (const QLocale &loc : m_tts->availableLocales()) {
-        if (loc.language() == QLocale::French) {
-            m_tts->setLocale(loc);
-            break;
-        }
-    }
-
     m_tts->setRate(-0.15);
     m_tts->setPitch(0.0);
     m_tts->setVolume(0.9);
 
-    connect(m_tts, &QTextToSpeech::stateChanged, this, [this](QTextToSpeech::State s) {
-        setSpeaking(s == QTextToSpeech::Speaking);
-    });
+    chooseFrench();
+    connect(m_tts, &QTextToSpeech::stateChanged, this, &VoiceAnnouncer::onTtsState);
 #endif
 
     // Repli, monté seulement si Qt n'a pas trouvé de moteur : c'est le cas
@@ -111,6 +101,73 @@ bool VoiceAnnouncer::ttsReady() const
 #endif
 }
 
+#ifdef AGOOJIYE_HAS_TTS
+bool VoiceAnnouncer::usesTts() const
+{
+#ifdef Q_OS_ANDROID
+    return m_tts;
+#else
+    return ttsReady();
+#endif
+}
+
+// Voix française si le système en propose une ; sinon on garde la voix par
+// défaut plutôt que de renoncer à parler. Refait quand le moteur devient prêt :
+// sous Android, il ne connaît pas encore ses langues à la construction.
+void VoiceAnnouncer::chooseFrench()
+{
+    if (m_frenchChosen || !ttsReady())
+        return;
+    const QList<QLocale> locales = m_tts->availableLocales();
+    if (locales.isEmpty())
+        return;
+    m_frenchChosen = true;
+    for (const QLocale &loc : locales) {
+        if (loc.language() == QLocale::French) {
+            m_tts->setLocale(loc);
+            break;
+        }
+    }
+}
+
+void VoiceAnnouncer::onTtsState()
+{
+    switch (m_tts->state()) {
+    case QTextToSpeech::Speaking:
+        m_ttsBusy = true;
+        setSpeaking(true);
+        break;
+    case QTextToSpeech::Ready:
+        emit availableChanged();
+        chooseFrench();
+        m_ttsBusy = false;
+        // La suivante enchaîne sans repasser par « muet », comme avec spd-say.
+        if (!m_queue.isEmpty())
+            sayNext();
+        else
+            setSpeaking(false);
+        break;
+    case QTextToSpeech::Error:
+        emit availableChanged();
+        m_ttsBusy = false;
+        m_queue.clear();
+        setSpeaking(false);
+        break;
+    default:
+        break;
+    }
+}
+
+void VoiceAnnouncer::sayNext()
+{
+    if (m_queue.isEmpty() || !ttsReady())
+        return;
+    m_ttsBusy = true;
+    m_ttsSince.start();
+    m_tts->say(m_queue.takeFirst());
+}
+#endif
+
 bool VoiceAnnouncer::available() const
 {
     return ttsReady() || !m_spdSay.isEmpty();
@@ -119,8 +176,17 @@ bool VoiceAnnouncer::available() const
 void VoiceAnnouncer::speak(const QString &text)
 {
 #ifdef AGOOJIYE_HAS_TTS
-    if (ttsReady()) {
-        m_tts->say(text);
+    if (usesTts()) {
+        // Borné : si le moteur ne démarre jamais, on n'accumule pas une heure
+        // d'annonces à réciter d'un coup.
+        if (m_queue.size() >= 8)
+            m_queue.removeFirst();
+        m_queue.append(text);
+        // Une phrase acceptée mais jamais commencée ne bloque pas la file.
+        if (m_ttsBusy && !m_speaking && m_ttsSince.elapsed() > 5000)
+            m_ttsBusy = false;
+        if (!m_ttsBusy)
+            sayNext();
         return;
     }
 #endif
@@ -145,8 +211,11 @@ void VoiceAnnouncer::speakNext()
 void VoiceAnnouncer::stop()
 {
 #ifdef AGOOJIYE_HAS_TTS
-    if (m_tts)
+    m_queue.clear();
+    if (m_tts) {
         m_tts->stop();
+        m_ttsBusy = false;
+    }
 #endif
     m_queue.clear();
     if (m_spd && m_spd->state() != QProcess::NotRunning) {
@@ -159,9 +228,12 @@ void VoiceAnnouncer::stop()
 void VoiceAnnouncer::interrupt(const QString &text)
 {
 #ifdef AGOOJIYE_HAS_TTS
-    if (ttsReady()) {
+    if (usesTts()) {
+        m_queue.clear();
         m_tts->stop();
-        m_tts->say(text);
+        m_ttsBusy = false;
+        m_queue.append(text);
+        sayNext();
         return;
     }
 #endif

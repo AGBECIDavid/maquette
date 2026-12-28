@@ -1,0 +1,73 @@
+<?xml version="1.0"?>
+<!-- Modèle de Qt 6.5, avec ce que demande un écran de bord. Les champs
+     « %%…%% » sont remplis par Qt à la construction. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.agoojiye.hmi"
+    android:installLocation="auto"
+    android:versionCode="-- %%INSERT_VERSION_CODE%% --"
+    android:versionName="-- %%INSERT_VERSION_NAME%% --">
+
+    <!-- Écrites à la main plutôt que laissées à Qt : rien de plus que
+         nécessaire. INTERNET est exigé par Android pour tout socket, même
+         local : la prise du véhicule n'écoute que 127.0.0.1. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+
+    <!-- Facultatifs : une tablette sans GPS peut installer l'application. -->
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+
+    <!-- Depuis Android 11, une application ne voit le moteur vocal du système
+         que si elle le déclare. Sans ces lignes, les annonces sont muettes. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
+    </queries>
+
+    <supports-screens
+        android:anyDensity="true"
+        android:largeScreens="true"
+        android:normalScreens="true"
+        android:smallScreens="true"/>
+
+    <application
+        android:name="org.qtproject.qt.android.bindings.QtApplication"
+        android:hardwareAccelerated="true"
+        android:label="AGOOJIYE"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupOnly="false">
+        <activity
+            android:name="org.qtproject.qt.android.bindings.QtActivity"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:label="AGOOJIYE"
+            android:launchMode="singleTop"
+            android:screenOrientation="sensorLandscape"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- Permet de choisir AGOOJIYE comme écran d'accueil : la tablette
+                 démarre alors directement dessus. Rien ne change tant que
+                 personne ne fait ce choix (ANDROID.md). -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.HOME"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="-- %%INSERT_APP_LIB_NAME%% --"/>
+            <meta-data
+                android:name="android.app.arguments"
+                android:value="-- %%INSERT_APP_ARGUMENTS%% --"/>
+            <meta-data
+                android:name="android.app.extract_android_style"
+                android:value="minimal"/>
+        </activity>
+    </application>
+</manifest>

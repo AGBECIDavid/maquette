@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -36,7 +37,7 @@ class VoiceAnnouncer : public QObject
     QML_ELEMENT
     QML_SINGLETON
 
-    Q_PROPERTY(bool available READ available CONSTANT)
+    Q_PROPERTY(bool available READ available NOTIFY availableChanged)
     Q_PROPERTY(bool speaking READ speaking NOTIFY speakingChanged)
 
 public:
@@ -55,6 +56,7 @@ public:
     Q_INVOKABLE void interrupt(const QString &text);
 
 signals:
+    void availableChanged();
     void speakingChanged();
 
 private:
@@ -76,5 +78,17 @@ private:
 
 #ifdef AGOOJIYE_HAS_TTS
     QTextToSpeech *m_tts = nullptr;
+    // Vrai entre `say()` et la fin de la phrase. Qt TextToSpeech coupe la
+    // phrase en cours quand on lui en donne une autre : c'est à nous de faire
+    // la file, comme pour spd-say.
+    bool m_ttsBusy = false;
+    QElapsedTimer m_ttsSince;
+    bool m_frenchChosen = false;
+    void onTtsState();
+    void chooseFrench();
+    void sayNext();
+    //! Vrai si c'est Qt TextToSpeech qui parle (ou qui va parler : sous
+    //! Android le moteur met une seconde ou deux à démarrer).
+    bool usesTts() const;
 #endif
 };

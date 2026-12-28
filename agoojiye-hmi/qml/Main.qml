@@ -15,11 +15,22 @@ Window {
     // Sans gestionnaire de fenêtres (session kiosque), « plein écran » ne fait
     // rien : on prend alors l'écran nous-mêmes.
     Component.onCompleted: {
-        if (!agoojiyeDemo && screen) {
+        if (!agoojiyeDemo && !agoojiyeAndroid && screen) {
             x = screen.virtualX
             y = screen.virtualY
             width = screen.width
             height = screen.height
+        }
+    }
+
+    // Le geste ou le bouton « retour » d'Android demande à fermer la fenêtre.
+    // Sur la tablette d'une navette, il ramène à l'accueil : l'interface ne
+    // doit pas disparaître parce qu'un doigt a glissé sur le bord.
+    onClosing: function (close) {
+        if (agoojiyeAndroid) {
+            close.accepted = false
+            if (!AppState.booting)
+                AppState.go("dash")
         }
     }
 

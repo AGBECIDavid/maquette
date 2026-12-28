@@ -18,9 +18,16 @@
 #include "localurl.h"
 #include "navigation.h"
 #include "vehiclelink.h"
+#ifdef AGOOJIYE_HAS_POSITIONING
+#include "gpssource.h"
+#endif
 
 #include <QInputDevice>
 #include <QStorageInfo>
+#include <QStandardPaths>
+#ifdef Q_OS_ANDROID
+#include <QJniObject>
+#endif
 
 #ifndef AGOOJIYE_PRODUCTION
 namespace {
@@ -37,6 +44,12 @@ QVariantList jsList(const QVariant &v)
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_ANDROID
+    // Un pixel de l'interface = un pixel de l'écran. C'est Main.qml qui met à
+    // l'échelle ; laisser Qt le faire aussi ferait dessiner la carte, au
+    // processeur, à deux ou trois fois la taille utile.
+    qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+#endif
     QGuiApplication app(argc, argv);
     app.setApplicationName("AGOOJIYE HMI");
     app.setOrganizationName("AGOOJIYE");
@@ -74,10 +87,20 @@ int main(int argc, char *argv[])
         ? quint16(qEnvironmentVariableIntValue("HMI_GPSD_PORT")) : GpsdClient::kDefaultPort;
 #endif
     engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeDemo"), demo);
+#ifdef Q_OS_ANDROID
+    engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeAndroid"), true);
+#else
+    engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeAndroid"), false);
+#endif
     engine.rootContext()->setContextProperty(QStringLiteral("agoojiyeVersion"),
                                              QStringLiteral(AGOOJIYE_VERSION));
     {
+#ifdef Q_OS_ANDROID
+        // « / » est la partition système : ce qui compte est l'espace des données.
+        const QStorageInfo disk(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+#else
         const QStorageInfo disk = QStorageInfo::root();
+#endif
         const double gb = 1024.0 * 1024 * 1024;
         engine.rootContext()->setContextProperty(
             QStringLiteral("agoojiyeStorage"),
@@ -87,6 +110,19 @@ int main(int argc, char *argv[])
                            : QStringLiteral("inconnu"));
     }
     engine.load(QUrl(QStringLiteral("qrc:/AgoojiyeHMI/qml/Main.qml")));
+
+#ifdef Q_OS_ANDROID
+    // L'écran d'une navette ne s'éteint pas. L'indicateur vit avec la fenêtre :
+    // hors de l'application, la tablette retrouve sa veille normale.
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([] {
+        const QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (!activity.isValid())
+            return;
+        const QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+        if (window.isValid())
+            window.callMethod<void>("addFlags", "(I)V", 0x00000080);    // FLAG_KEEP_SCREEN_ON
+    });
+#endif
 
     // Écran tactile : pas de flèche de souris au milieu de l'interface. Une
     // souris branchée la fait revenir au premier mouvement (Qt la remontre).
@@ -146,7 +182,41 @@ int main(int argc, char *argv[])
             auto *link = new VehicleLink(vehicleData, vehiclePort, &app);
             if (!link->listening())
                 qWarning("Les données du véhicule ne pourront pas arriver.");
+#if defined(Q_OS_ANDROID) && defined(AGOOJIYE_HAS_POSITIONING)
+            Q_UNUSED(gpsdPort)
+            (new PositionSource(vehicleData, &app))->start();
+#else
             new GpsdClient(vehicleData, gpsdPort, &app);
+#endif
+#ifdef Q_OS_ANDROID
+            // Pas de terminal sur la tablette : l'état va dans le journal
+            // d'Android (./android.sh journal), une ligne à chaque changement.
+            // La position elle-même n'y est jamais écrite.
+            QQmlComponent stateProbe(&engine);
+            stateProbe.setData("import QtQuick\nimport QtQuick.Window\nimport AgoojiyeHMI\n"
+                               "QtObject { property string etat:\n"
+                               "  'liaison=' + VehicleData.linkState\n"
+                               "  + '|vitesse=' + VehicleData.reading('speed', VehicleData.speed, 0)\n"
+                               "  + '|gps=' + (VehicleData.gpsFix ? 1 : 0)\n"
+                               "  + '|position=' + Navigation.positionState\n"
+                               "  + '|carte=' + (Navigation.ready ? 'chargee' : 'ABSENTE')\n"
+                               "  + '|voix=' + (VoiceAnnouncer.available ? 1 : 0)\n"
+                               "  + '|ecran=' + AppState.screen + '|demarrage=' + (AppState.booting ? 1 : 0) }", QUrl());
+            if (QObject *state = stateProbe.create(engine.rootContext())) {
+                auto *last = new QString;
+                auto *watch = new QTimer(&app);
+                QObject::connect(watch, &QTimer::timeout, &app, [state, last] {
+                    const QString now = state->property("etat").toString();
+                    if (now == *last)
+                        return;
+                    *last = now;
+                    qInfo("AGOOJIYE|version=%s|qt=%s|%s", AGOOJIYE_VERSION, qVersion(), qPrintable(now));
+                });
+                watch->start(500);
+            } else {
+                qWarning("%s", qPrintable(stateProbe.errorString()));
+            }
+#endif
         } else {
             qWarning("VehicleData introuvable : ni véhicule ni GPS ne seront lus.");
         }

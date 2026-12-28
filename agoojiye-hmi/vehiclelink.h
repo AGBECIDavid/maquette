@@ -81,6 +81,15 @@ private:
     bool m_applying = false;
 };
 
+// Écriture d'une position dans VehicleData. Un seul endroit, pour que gpsd
+// (Linux) et le GPS d'Android suivent exactement les mêmes règles.
+namespace Position {
+// Vitesse en m/s, cap en degrés ; NaN si inconnus. Faux si la position n'en
+// est pas une (rien n'est écrit).
+bool write(QObject *data, double latitude, double longitude, double speed, double track);
+void lose(QObject *data);
+}
+
 // =============================================================================
 //  Le GPS, par gpsd.
 // =============================================================================

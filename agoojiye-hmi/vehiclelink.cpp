@@ -429,9 +429,7 @@ void GpsdClient::connectNow()
 void GpsdClient::lose()
 {
     m_silence.stop();
-    if (m_data->property("gpsFix").toBool())
-        m_data->setProperty("gpsFix", false);
-    m_data->setProperty("gpsSpeed", -1.0);
+    Position::lose(m_data);
 }
 
 void GpsdClient::onReadyRead()
@@ -460,17 +458,32 @@ void GpsdClient::applyLine(const QByteArray &line)
         m_silence.start();
         return;
     }
-    const double lat = o.value("lat").toDouble(), lon = o.value("lon").toDouble();
+    Position::write(m_data, o.value("lat").toDouble(), o.value("lon").toDouble(),
+                    o.value("speed").toDouble(qQNaN()), o.value("track").toDouble(qQNaN()));
+}
+
+// =============================================================================
+
+bool Position::write(QObject *data, double lat, double lon, double speed, double track)
+{
     if (!std::isfinite(lat) || !std::isfinite(lon) || std::abs(lat) > 90 || std::abs(lon) > 180)
-        return;
-    m_data->setProperty("latitude", lat);
-    m_data->setProperty("longitude", lon);
-    const double speed = o.value("speed").toDouble(-1);     // m/s
-    m_data->setProperty("gpsSpeed", speed >= 0 ? speed * 3.6 : -1.0);
+        return false;
+    const bool moving = std::isfinite(speed) && speed >= 0;
+    data->setProperty("latitude", lat);
+    data->setProperty("longitude", lon);
+    data->setProperty("gpsSpeed", moving ? speed * 3.6 : -1.0);
     // Le cap du GPS n'a de sens qu'en mouvement : à l'arrêt il tourne au
     // hasard. On garde alors le dernier.
-    if (o.value("track").isDouble() && speed > 1.0)
-        m_data->setProperty("heading", std::fmod(o.value("track").toDouble() + 360.0, 360.0));
-    if (!m_data->property("gpsFix").toBool())
-        m_data->setProperty("gpsFix", true);
+    if (std::isfinite(track) && moving && speed > 1.0)
+        data->setProperty("heading", std::fmod(track + 360.0, 360.0));
+    if (!data->property("gpsFix").toBool())
+        data->setProperty("gpsFix", true);
+    return true;
+}
+
+void Position::lose(QObject *data)
+{
+    if (data->property("gpsFix").toBool())
+        data->setProperty("gpsFix", false);
+    data->setProperty("gpsSpeed", -1.0);
 }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(AgoojiyeHMI VERSION 1.1.0 LANGUAGES CXX)
+project(AgoojiyeHMI VERSION 1.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +18,17 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Network)
 # En production, ils ne sont pas désactivés mais ABSENTS du binaire, et le
 # simulateur ne démarre pas. Une variable d'environnement oubliée ne peut
 # alors rien changer.
+#
+# Sous Android, c'est toujours la production : un .apk s'installe sur une vraie
+# tablette, et il n'y a pas de variables d'environnement à y poser.
+if(ANDROID)
+    set(AGOOJIYE_PRODUCTION ON CACHE BOOL "" FORCE)
+    # Pas encore de reconnaissance vocale sur Android (whisper est un serveur à
+    # part) : on ne demande donc pas le micro.
+    set(AGOOJIYE_MIC OFF CACHE BOOL "" FORCE)
+    set(AGOOJIYE_TESTS OFF CACHE BOOL "" FORCE)
+    find_package(Qt6 REQUIRED COMPONENTS Positioning TextToSpeech)
+endif()
 option(AGOOJIYE_PRODUCTION "Binaire embarqué : sans simulateur ni outils de recette" OFF)
 if(AGOOJIYE_PRODUCTION)
     message(STATUS "Construction de PRODUCTION : simulateur et outils de recette absents.")
@@ -244,6 +255,21 @@ target_link_libraries(agoojiye-hmi
         Qt6::Network
 )
 
+if(ANDROID)
+    # Le GPS d'Android remplace gpsd (gpssource.h).
+    target_sources(agoojiye-hmi PRIVATE gpssource.h gpssource.cpp)
+    target_link_libraries(agoojiye-hmi PRIVATE Qt6::Positioning)
+    target_compile_definitions(agoojiye-hmi PRIVATE AGOOJIYE_HAS_POSITIONING)
+    set_target_properties(agoojiye-hmi PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
+        QT_ANDROID_MIN_SDK_VERSION 23
+        QT_ANDROID_TARGET_SDK_VERSION 33
+        # À augmenter à chaque .apk livré : Android refuse de remplacer une
+        # version par une plus ancienne.
+        QT_ANDROID_VERSION_CODE 1
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}")
+endif()
+
 target_compile_definitions(agoojiye-hmi PRIVATE AGOOJIYE_VERSION="${PROJECT_VERSION}")
 if(AGOOJIYE_PRODUCTION)
     target_compile_definitions(agoojiye-hmi PRIVATE AGOOJIYE_PRODUCTION)
@@ -281,6 +307,18 @@ if(AGOOJIYE_TESTS)
         target_link_libraries(tst_mapdata PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
         add_test(NAME mapdata COMMAND tst_mapdata)
         set_tests_properties(mapdata PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        # Le GPS d'Android se teste sur un PC : seule la source change.
+        find_package(Qt6 QUIET COMPONENTS Positioning)
+        if(Qt6Positioning_FOUND)
+            qt_add_executable(tst_position tests/tst_position.cpp
+                gpssource.h gpssource.cpp vehiclelink.h vehiclelink.cpp)
+            target_include_directories(tst_position PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+            target_compile_options(tst_position PRIVATE -Wall -Wextra)
+            target_link_libraries(tst_position PRIVATE
+                Qt6::Core Qt6::Gui Qt6::Qml Qt6::Network Qt6::Positioning Qt6::Test)
+            add_test(NAME position COMMAND tst_position)
+            set_tests_properties(position PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        endif()
     else()
         message(STATUS "Qt Test absent : pas de tests unitaires (sudo apt install qt6-base-dev).")
     endif()

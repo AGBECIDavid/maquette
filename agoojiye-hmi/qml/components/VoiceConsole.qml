@@ -325,13 +325,13 @@ Item {
                         // Trois causes distinctes, trois remèdes distincts : les
                         // confondre, c'est envoyer chercher au mauvais endroit.
                         { label: "Micro", ok: VoiceListener.micName !== "",
-                          why: !VoiceListener.micCompiled ? "compilé sans Qt Multimedia : ./run.sh --clean"
+                          why: !VoiceListener.micCompiled ? (agoojiyeAndroid ? "pas encore sur Android" : "compilé sans Qt Multimedia : ./run.sh --clean")
                              : !VoiceListener.enabled ? "coupé"
                              : !VoiceListener.micAvailable ? "aucun micro trouvé par le système"
                              : VoiceListener.micName !== "" ? VoiceListener.micName
                              : "ouverture du micro…" },
                         { label: "Reconnaissance vocale", ok: VoiceListener.serverReady,
-                          why: VoiceListener.serverReady ? "whisper — local" : "arrêtée : ./voice.sh start" },
+                          why: VoiceListener.serverReady ? "whisper — local" : agoojiyeAndroid ? "pas encore sur Android" : "arrêtée : ./voice.sh start" },
                         { label: "Compréhension libre", ok: Assistant.modelReady,
                           why: Assistant.modelReady ? "modèle de langage — local" : "arrêtée : formules exactes seulement" }
                     ]
