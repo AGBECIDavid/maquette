@@ -327,5 +327,6 @@ endif()
 include(GNUInstallDirs)
 install(TARGETS agoojiye-hmi
     BUNDLE DESTINATION .
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}     # Android : l'application est une bibliothèque
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
