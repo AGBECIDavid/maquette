@@ -4,6 +4,9 @@ Ce guide explique comment installer et utiliser l'interface sur la tablette de
 la navette (Linux, processeur Intel Core i5). C'est la **version de
 production** : pas de simulateur, pas de badge « DÉMO », rien d'inventé.
 
+Pour une tablette sous **Android**, ce guide ne convient pas : voir
+[ANDROID.md](ANDROID.md).
+
 ## En bref
 
 ```bash

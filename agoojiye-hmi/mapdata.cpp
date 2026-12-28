@@ -478,7 +478,10 @@ Route MapData::route(const Snap &from, const Snap &to, const QString &destinatio
     g[S] = 0;
     open.push({ h(S), S });
     while (!open.empty()) {
-        const auto [f, u] = open.top();
+        // Pas de « auto [f, u] » : en C++17, une lambda ne peut pas les
+        // capturer, et le compilateur d'Android (clang) le refuse.
+        const double f = open.top().first;
+        const int u = open.top().second;
         open.pop();
         if (u == T)
             break;

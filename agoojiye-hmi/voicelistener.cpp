@@ -266,6 +266,8 @@ void VoiceListener::stopCapture(bool now)
     emit micChanged();
     resetVad();
     setLevel(0);
+#else
+    Q_UNUSED(now)
 #endif
 }
 

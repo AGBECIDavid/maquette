@@ -32,6 +32,10 @@ jamais de valeur inventée.
 Tout est expliqué dans [TABLETTE.md](TABLETTE.md) : installation, GPS, et
 comment le véhicule envoie ses données (port 7700, une ligne JSON par trame).
 
+**La tablette est sous Android ?** C'est une application `.apk`, avec les mêmes
+écrans : [ANDROID.md](ANDROID.md). `./android.sh infos` dit quelle version
+convient à la tablette branchée.
+
 ## Démarrer
 
 ```bash
