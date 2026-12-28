@@ -137,7 +137,18 @@ construire() {
     local qt="$QT_DIR/$QT_VERSION"
     [ -x "$qt/android_arm64_v8a/bin/qt-cmake" ] || echec "Qt pour Android absent : ./android.sh preparer"
     [ -d "$SDK/ndk/$NDK_VERSION" ] || echec "NDK $NDK_VERSION absent : ./android.sh preparer"
-    export ANDROID_SDK_ROOT="$SDK" ANDROID_NDK_ROOT="$SDK/ndk/$NDK_VERSION"
+    # Qt prend d'office la plateforme la plus récente du SDK, même quand elle
+    # est trop neuve pour lui (« failed to load include path android-36 »). On
+    # lui donne une vue du SDK où il n'y a que les versions prévues.
+    local view="$PWD/$OUT/sdk" d
+    mkdir -p "$view/platforms" "$view/build-tools" "$view/ndk"
+    ln -sfn "$SDK/platforms/android-33" "$view/platforms/android-33"
+    ln -sfn "$SDK/build-tools/$BUILD_TOOLS" "$view/build-tools/$BUILD_TOOLS"
+    ln -sfn "$SDK/ndk/$NDK_VERSION" "$view/ndk/$NDK_VERSION"
+    for d in platform-tools cmdline-tools licenses; do
+        [ -e "$SDK/$d" ] && ln -sfn "$SDK/$d" "$view/$d"
+    done
+    export ANDROID_SDK_ROOT="$view" ANDROID_HOME="$view" ANDROID_NDK_ROOT="$view/ndk/$NDK_VERSION"
     "$qt/android_arm64_v8a/bin/qt-cmake" -S . -B $OUT -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DQT_HOST_PATH="$qt/gcc_64" \
